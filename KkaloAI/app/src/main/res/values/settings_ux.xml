@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_settings_daily">Daily routine</string>
+    <string name="ux_settings_optional">Optional preferences</string>
+    <string name="ux_settings_appearance_language">Appearance and language</string>
+    <string name="ux_settings_help">Help and information</string>
+    <string name="ux_settings_goal_range">Enter a whole number from %1$d to %2$d kcal.</string>
+    <string name="ux_settings_goal_value">%1$d kcal</string>
+    <string name="ux_settings_cancel">Cancel</string>
+    <string name="ux_settings_glp1">GLP-1 check-in options</string>
+    <string name="ux_settings_hormonal">PCOS / hormonal context</string>
+    <string name="ux_settings_hormonal_note">Highlight carbohydrate and fat totals in the diary. This display preference stays on your device and does not provide medical advice.</string>
+    <string name="ux_settings_health_context_note">Shows optional symptom fields in your on-device check-in. This preference is not added to AI requests. It does not provide medical advice.</string>
+    <string name="ux_settings_health_title">Health Connect</string>
+    <string name="ux_settings_health_intro">Optionally connect nutrition, hydration, weight and activity data. You choose the permissions.</string>
+    <string name="ux_settings_health_unavailable">Health Connect is unavailable on this device. You can keep using the food diary.</string>
+    <string name="ux_settings_health_connected">The requested permissions are granted.</string>
+    <string name="ux_settings_health_connect">Choose permissions</string>
+    <string name="ux_settings_health_open">Open Health Connect</string>
+    <string name="ux_settings_health_failed">Could not check Health Connect permissions.</string>
+    <string name="ux_settings_health_retry">Check again</string>
+    <string name="ux_settings_health_open_failed">Could not open Health Connect. Please check whether it is available on this device.</string>
+    <string name="ux_settings_appearance">Appearance</string>
+    <string name="ux_settings_system">System default</string>
+    <string name="ux_settings_light">Light</string>
+    <string name="ux_settings_dark">Dark</string>
+    <string name="ux_settings_support">Contact support</string>
+    <string name="ux_settings_support_fallback">No email app is available. Contact support at isktrend@gmail.com.</string>
+    <string name="ux_settings_save_failed">Could not save this setting. Please try again.</string>
+</resources>

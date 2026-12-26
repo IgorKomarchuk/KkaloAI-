@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Paywall translations only; other screens use the default resources. -->
+    <string name="pw_unlock_title">解锁 KkaloAI</string>
+    <string name="pw_subtitle">选择订阅方案以继续</string>
+    <string name="pw_feature_ai">AI 食物识别</string>
+    <string name="pw_feature_barcode">条形码扫描（超过 300 万种产品）</string>
+    <string name="pw_feature_health">Health Connect 数据同步</string>
+    <string name="pw_feature_backup">云端备份</string>
+    <string name="pw_feature_macros">宏量营养素与每日进度</string>
+    <string name="pw_plan_annual">按年订阅</string>
+    <string name="pw_plan_annual_sub">按年付费</string>
+    <string name="pw_plan_monthly">按月订阅</string>
+    <string name="pw_plan_monthly_sub">按月付费</string>
+    <string name="pw_badge_best_value">更优惠</string>
+    <string name="pw_cta">开始 7 天免费试用</string>
+    <string name="pw_subscribe">订阅</string>
+    <string name="pw_catalog_loading">正在加载订阅方案…</string>
+    <string name="pw_catalog_unavailable">无法加载订阅方案。请检查网络连接和 Google Play 账号，然后重试。</string>
+    <string name="pw_plan_unavailable">此订阅方案暂时不可用。</string>
+    <string name="pw_retry">重试</string>
+    <string name="pw_price_monthly">每月 %1$s</string>
+    <string name="pw_price_annual">每年 %1$s</string>
+    <string name="pw_terms_paid">%1$s。订阅将自动续订，直到您在 Google Play 中取消。</string>
+    <string name="pw_terms_trial">免费试用 7 天，之后%1$s。订阅将自动续订，直到您在 Google Play 中取消。</string>
+    <string name="pw_contact_support">联系支持团队</string>
+    <string name="pw_support_email_unavailable">没有可用的邮件应用。请发送邮件至 isktrend@gmail.com 联系支持团队。</string>
+    <string name="pw_err_service">Google Play 结算服务暂时不可用。请重试。</string>
+    <string name="pw_err_offer">此订阅优惠暂时不可用。</string>
+    <string name="pw_err_purchase">购买失败。请重试。</string>
+    <string name="pw_err_cancelled">购买已取消。</string>
+    <string name="pw_close_cd">关闭</string>
+    <string name="pw_continue_free">继续使用功能受限的免费版</string>
+    <string name="pw_restore">恢复购买</string>
+    <string name="pw_restore_none">在当前 Google Play 账号中未找到有效订阅。</string>
+    <string name="pw_restore_failed">无法检查您的购买记录。请重试。</string>
+    <string name="pw_restore_pending">购买尚未完成。请等待 Google Play 完成处理。</string>
+</resources>

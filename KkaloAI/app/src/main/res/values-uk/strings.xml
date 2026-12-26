@@ -42,7 +42,7 @@
 
     <!-- Onboarding: Welcome -->
     <string name="onb_welcome_title">Вітаємо у KkaloAI</string>
-    <string name="onb_welcome_subtitle">Сфотографуйте їжу → отримайте точні калорії за 2 секунди.</string>
+    <string name="onb_welcome_subtitle">Зробіть фото й перевірте оцінку калорій та БЖВ.</string>
 
     <!-- Onboarding: Goals -->
     <string name="onb_goal_title">Яка ваша ціль?</string>
@@ -122,10 +122,10 @@
     <!-- Paywall -->
     <string name="pw_unlock_title">Розблокувати KkaloAI</string>
     <string name="pw_trial_subtitle">Почніть безкоштовний 7-денний період</string>
-    <string name="pw_feature_ai">AI розпізнавання їжі за 2 секунди</string>
+    <string name="pw_feature_ai">Оцінка калорій за фото</string>
     <string name="pw_feature_barcode">Сканування штрих-кодів (3M+ товарів)</string>
     <string name="pw_feature_health">Синхронізація Health Connect</string>
-    <string name="pw_feature_backup">Хмарне резервне копіювання — дані не втратяться</string>
+    <string name="pw_feature_backup">Синхронізація записів</string>
     <string name="pw_feature_macros">Макроси та щоденний прогрес</string>
     <string name="pw_plan_annual">Річний</string>
     <string name="pw_plan_annual_price_default">…</string>
@@ -400,15 +400,40 @@
     <string name="pp_heading">Конфіденційність і безпека</string>
     <string name="pp_updated">Останнє оновлення: 19 квітня 2026 р.</string>
     <string name="pp_s1_title">1. AI-аналіз і фотографії</string>
-    <string name="pp_s1_body">KkaloAI використовує технології Google Gemini та Groq (Meta Llama) для аналізу фотографій їжі. Фотографії обробляються в реальному часі та НЕ зберігаються на наших серверах. Вони видаляються одразу після формування харчового звіту.</string>
+    <string name="pp_s1_body">Для аналізу ШІ застосунок передає фото або опис через сервер KkaloAI до Groq. Перевіряйте оцінки перед збереженням. Страви також можна додавати вручну без аналізу ШІ.</string>
     <string name="pp_s2_title">2. Інтеграція з Health Connect</string>
-    <string name="pp_s2_body">Якщо увімкнено, дані про харчування (калорії, білки, жири, вуглеводи) передаються в Android Health Connect. Ця інтеграція є опційною і відповідає політиці дозволів Google Health Connect.</string>
+    <string name="pp_s2_body">За вашим дозволом Health Connect може отримувати записи про харчування, воду та вагу. Для показу прогресу KkaloAI може читати активність, витрачені калорії й вагу. Керуйте доступом у налаштуваннях Android.</string>
     <string name="pp_s3_title">3. Нутриціологічний коучинг і GLP-1</string>
-    <string name="pp_s3_body">Відстеження симптомів і трендів харчування обробляється локально для AI-коучингу. Ми не передаємо ваші показники здоров\'я або статус лікування третім сторонам.</string>
+    <string name="pp_s3_body">Симптоми та вибрані режими здоров’я зберігаються на пристрої й автоматично не додаються до запитів ШІ. Тижневий звіт ШІ використовує записи страв. Уникайте чутливих відомостей у фото й повідомленнях.</string>
     <string name="pp_s4_title">4. Безпека даних</string>
-    <string name="pp_s4_body">Ми використовуємо наскрізне TLS-шифрування для передачі даних. Пріоритет — зберегти ваш щоденник приватним і локально на пристрої.</string>
+    <string name="pp_s4_body">Щоденник зберігається на пристрої. Записи страв також синхронізуються з Firebase за ідентифікатором акаунта. Без інтернету зміни й видалення синхронізуються із затримкою.</string>
     <string name="pp_s5_title">5. Ваші права (GDPR/CCPA)</string>
-    <string name="pp_s5_body">Ви маєте право на доступ, експорт або видалення своїх даних. Ви можете видалити історію з налаштувань у будь-який момент.</string>
+    <string name="pp_s5_body">Відкрийте запис у щоденнику, щоб змінити або видалити його. З іншими запитами щодо даних звертайтеся до підтримки.</string>
     <string name="pp_s6_title">6. Контакти</string>
     <string name="pp_s6_body">Для питань з приводу конфіденційності звертайтесь: isktrend@gmail.com</string>
+    <string name="err_authentication">Сервіс розпізнавання не пройшов авторизацію. Зверніться до підтримки.</string>
+    <string name="err_service_configuration">Сервіс розпізнавання недоступний для цієї версії. Оновіть застосунок.</string>
+    <string name="meal_save_error">Не вдалося зберегти страву. Спробуйте ще раз.</string>
+    <string name="pw_trial_box_title">Пробний період: 7 днів безкоштовно</string>
+    <string name="pw_trial_box_then">Потім %1$s — автоматичне списання</string>
+    <string name="pw_trial_box_price_fallback">ціна вибраного плану</string>
+    <string name="pw_trial_box_cancel">Скасувати можна в Google Play → Підписки до завершення пробного періоду</string>
+    <string name="pw_restore">Відновити покупку</string>
+    <string name="err_subscription_required">Потрібна активна підписка. Відкрийте застосунок і відновіть покупку.</string>
+    <!-- Subscription catalog, pricing and restore states -->
+    <string name="pw_subtitle">Оберіть підписку, щоб продовжити</string>
+    <string name="pw_catalog_loading">Завантаження планів підписки…</string>
+    <string name="pw_catalog_unavailable">Не вдалося завантажити плани підписки. Перевірте з’єднання та обліковий запис Google Play і спробуйте ще раз.</string>
+    <string name="pw_plan_unavailable">Цей план підписки зараз недоступний.</string>
+    <string name="pw_retry">Спробувати ще раз</string>
+    <string name="pw_subscribe">Оформити підписку</string>
+    <string name="pw_price_monthly">%1$s на місяць</string>
+    <string name="pw_price_annual">%1$s на рік</string>
+    <string name="pw_terms_paid">%1$s. Підписка поновлюється автоматично, доки ви не скасуєте її в Google Play.</string>
+    <string name="pw_terms_trial">7 днів безкоштовно, потім %1$s. Підписка поновлюється автоматично, доки ви не скасуєте її в Google Play.</string>
+    <string name="pw_contact_support">Зв’язатися з підтримкою</string>
+    <string name="pw_support_email_unavailable">Поштовий застосунок недоступний. Напишіть у підтримку: isktrend@gmail.com.</string>
+    <string name="pw_restore_none">В активному обліковому записі Google Play не знайдено чинних підписок.</string>
+    <string name="pw_restore_failed">Не вдалося перевірити покупки. Спробуйте ще раз.</string>
+    <string name="pw_restore_pending">Покупка очікує підтвердження. Зачекайте, доки Google Play завершить її обробку.</string>
 </resources>

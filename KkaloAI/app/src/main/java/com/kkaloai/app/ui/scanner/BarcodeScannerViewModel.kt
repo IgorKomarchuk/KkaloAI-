@@ -40,14 +40,21 @@ class BarcodeScannerViewModel @Inject constructor(
                 val response = openFoodFactsService.getProduct(barcode)
                 if (response.status == 1 && response.product != null) {
                     val product = response.product
+                    val nutriments = product.nutriments
+                    val calories100g = nutriments?.energyKcal100g
+                        ?: nutriments?.energy_100g?.let { energy ->
+                            energy / 4.184f
+                        }
+                        ?: 0f
                     val result = FoodRecognitionResult(
                         name = product.product_name ?: "Unknown Product",
-                        calories = (product.nutriments?.energy_100g ?: 0f).toInt(),
-                        proteins = product.nutriments?.proteins_100g ?: 0f,
-                        carbs = product.nutriments?.carbohydrates_100g ?: 0f,
-                        fats = product.nutriments?.fat_100g ?: 0f,
+                        calories = calories100g.toInt(),
+                        proteins = nutriments?.proteins_100g ?: 0f,
+                        carbs = nutriments?.carbohydrates_100g ?: 0f,
+                        fats = nutriments?.fat_100g ?: 0f,
                         confidence = 1.0f,
-                        servingSize = "100g"
+                        servingSize = "100g",
+                        amountGrams = 100f
                     )
                     achievementEngine.onBarcodeScan()
                     val payload = GeminiFoodResponse(

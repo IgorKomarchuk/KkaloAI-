@@ -41,7 +41,7 @@
 
     <!-- Onboarding: Welcome -->
     <string name="onb_welcome_title">Welcome to KkaloAI</string>
-    <string name="onb_welcome_subtitle">Snap your food → get accurate calories in 2 seconds.</string>
+    <string name="onb_welcome_subtitle">Take a photo and review the estimated calories and macros.</string>
 
     <!-- Onboarding: Goals -->
     <string name="onb_goal_title">What\'s your goal?</string>
@@ -121,10 +121,10 @@
     <!-- Paywall -->
     <string name="pw_unlock_title">Unlock KkaloAI</string>
     <string name="pw_trial_subtitle">Start your 7-day free trial</string>
-    <string name="pw_feature_ai">AI food recognition in 2 seconds</string>
+    <string name="pw_feature_ai">Estimated calories from a photo</string>
     <string name="pw_feature_barcode">Barcode scanning (3M+ products)</string>
     <string name="pw_feature_health">Health Connect sync</string>
-    <string name="pw_feature_backup">Cloud backup — never lose data</string>
+    <string name="pw_feature_backup">Meal sync</string>
     <string name="pw_feature_macros">Macros &amp; daily progress</string>
     <string name="pw_plan_annual">Annual</string>
     <string name="pw_plan_annual_price_default">…</string>
@@ -134,13 +134,18 @@
     <string name="pw_plan_monthly_price_default">…</string>
     <string name="pw_plan_monthly_sub">Billed monthly</string>
     <string name="pw_cta">Start 7-day free trial</string>
-    <string name="pw_disclaimer">After your 7-day free trial, the selected plan will be charged automatically. Cancel anytime in Google Play before the trial ends.</string>
+    <string name="pw_trial_box_title">7-day free trial included</string>
+    <string name="pw_trial_box_then">Then %1$s — billed automatically</string>
+    <string name="pw_trial_box_price_fallback">the selected plan price</string>
+    <string name="pw_trial_box_cancel">Cancel anytime in Google Play → Subscriptions before trial ends</string>
+    <string name="pw_disclaimer">By tapping \"Subscribe\", you agree that your subscription automatically renews until cancelled. We\'ll notify you if your price changes as described in the Google Play Terms of Service. Learn how to cancel.</string>
     <string name="pw_err_service">Google Play Billing is not available. Please try again.</string>
     <string name="pw_err_offer">This subscription offer is not available right now.</string>
     <string name="pw_err_purchase">Purchase failed. Please try again.</string>
     <string name="pw_err_cancelled">Purchase cancelled.</string>
     <string name="pw_close_cd">Close</string>
     <string name="pw_continue_free">Continue with limited free version</string>
+    <string name="pw_restore">Restore purchase</string>
     <string name="onb_hc_unavailable">Health Connect is not available on this device. You can still use the app — sync can be enabled later from Settings.</string>
     <string name="onb_hc_install_prompt">Health Connect is not installed. Install it from Google Play to sync your nutrition data with other fitness apps.</string>
     <string name="onb_hc_install_cta">Install Health Connect</string>
@@ -399,15 +404,35 @@
     <string name="pp_heading">Privacy &amp; Security</string>
     <string name="pp_updated">Last updated: April 19, 2026</string>
     <string name="pp_s1_title">1. AI Analysis &amp; Photos</string>
-    <string name="pp_s1_body">KkaloAI uses Google Gemini and Groq (Meta Llama) AI to analyze food photos. Photos are processed in real-time and are NOT stored on our servers. They are discarded immediately after the nutritional breakdown is generated.</string>
+    <string name="pp_s1_body">When you request AI analysis, KkaloAI sends the photo or description through its server to Groq. Review estimates before saving. You can also enter meals manually without AI analysis.</string>
     <string name="pp_s2_title">2. Health Connect Integration</string>
-    <string name="pp_s2_body">If enabled, nutrition data (calories, protein, fats, carbs) is shared with Android Health Connect. This integration is optional and follows Google\'s Health Connect permissions policy.</string>
+    <string name="pp_s2_body">If you grant access, Health Connect can receive nutrition, water and weight entries. KkaloAI can read activity, calories burned and weight to show your progress. Manage access in Android settings.</string>
     <string name="pp_s3_title">3. Nutritional Coaching &amp; GLP-1</string>
-    <string name="pp_s3_body">Symptom tracking and meal trends are processed locally to provide AI Coaching. We do not share your health markers or medication status with third parties.</string>
+    <string name="pp_s3_body">Symptoms and health mode selections are kept on this device and are not automatically added to AI requests. Weekly AI reports use meal records. Avoid including sensitive details in photos or messages.</string>
     <string name="pp_s4_title">4. Data Security</string>
-    <string name="pp_s4_body">We use end-to-end TLS encryption for data transmission. We prioritize keeping your diary private and stored on your device.</string>
+    <string name="pp_s4_body">The diary is saved locally. Meal entries also sync to Firebase under an account identifier. Updates and removals can take time to sync when offline.</string>
     <string name="pp_s5_title">5. Your Rights (GDPR/CCPA)</string>
-    <string name="pp_s5_body">You have the right to access, export, or delete your data. You can delete your history from the settings at any time.</string>
+    <string name="pp_s5_body">Open a meal in your diary to edit or delete it. For other requests about your data, contact support.</string>
     <string name="pp_s6_title">6. Contact</string>
     <string name="pp_s6_body">For privacy inquiries, contact us at: isktrend@gmail.com</string>
+    <string name="err_authentication">The recognition service could not authenticate. Please contact support.</string>
+    <string name="err_service_configuration">The recognition service is unavailable for this app version. Please update the app.</string>
+    <string name="meal_save_error">Could not save the meal. Please try again.</string>
+    <string name="err_subscription_required">An active subscription is required. Open the app and restore your purchase.</string>
+    <!-- Subscription catalog, pricing and restore states -->
+    <string name="pw_subtitle">Choose a subscription to continue</string>
+    <string name="pw_catalog_loading">Loading subscription plans…</string>
+    <string name="pw_catalog_unavailable">Could not load subscription plans. Check your connection and Google Play account, then try again.</string>
+    <string name="pw_plan_unavailable">This subscription plan is currently unavailable.</string>
+    <string name="pw_retry">Retry</string>
+    <string name="pw_subscribe">Subscribe</string>
+    <string name="pw_price_monthly">%1$s per month</string>
+    <string name="pw_price_annual">%1$s per year</string>
+    <string name="pw_terms_paid">%1$s. Renews automatically until canceled in Google Play.</string>
+    <string name="pw_terms_trial">7 days free, then %1$s. Renews automatically until canceled in Google Play.</string>
+    <string name="pw_contact_support">Contact support</string>
+    <string name="pw_support_email_unavailable">No email app is available. Contact support at isktrend@gmail.com.</string>
+    <string name="pw_restore_none">No active subscriptions were found on your current Google Play account.</string>
+    <string name="pw_restore_failed">Could not check your purchases. Please try again.</string>
+    <string name="pw_restore_pending">Your purchase is pending. Please wait for Google Play to complete it.</string>
 </resources>

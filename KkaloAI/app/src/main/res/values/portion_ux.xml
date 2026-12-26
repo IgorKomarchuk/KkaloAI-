@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portion_back">Back</string>
+    <string name="portion_review_hint">Check each item. Adjust its amount or remove anything that was not part of your meal.</string>
+    <string name="portion_food_name">Food name</string>
+    <string name="portion_grams">Amount eaten, g</string>
+    <string name="portion_percent" formatted="false">Amount eaten, % of original portion</string>
+    <string name="portion_weight_basis">Nutrition scales from the source weight. Adjust grams to the amount you ate.</string>
+    <string name="portion_unknown_weight">No reliable weight is available. Adjust this item as a percentage instead.</string>
+    <string name="portion_shortcut_description">%1$s times the original portion</string>
+    <string name="portion_remove">Remove %1$s</string>
+    <string name="portion_invalid">Enter a food name and a valid amount greater than zero for every item.</string>
+    <string name="portion_empty">No items left. Go back to add or scan a meal.</string>
+    <string name="portion_share">Share meal card</string>
+    <string name="portion_nutrients">%1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+</resources>

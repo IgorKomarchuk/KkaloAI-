@@ -20,9 +20,25 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideGroqApiService(): com.kkaloai.app.data.remote.GroqApiService {
+    fun provideGroqApiService(billingManager: com.kkaloai.app.data.billing.BillingManager): com.kkaloai.app.data.remote.GroqApiService {
         val retrofit = Retrofit.Builder()
-            .baseUrl("https://api.groq.com/openai/")
+            .client(okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                if (!billingManager.hasConfirmedSubscription()) throw java.io.IOException("An active subscription is required")
+                val purchaseToken = billingManager.confirmedPurchaseToken()
+                    ?: throw java.io.IOException("An active subscription is required")
+                val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                    ?: throw java.io.IOException("Sign in is required")
+                val idToken = try {
+                    com.google.android.gms.tasks.Tasks.await(user.getIdToken(false), 15, java.util.concurrent.TimeUnit.SECONDS).token
+                } catch (error: Exception) {
+                    throw java.io.IOException("Authentication unavailable", error)
+                } ?: throw java.io.IOException("Sign in is required")
+                chain.proceed(chain.request().newBuilder()
+                    .header("Authorization", "Bearer $idToken")
+                    .header("X-Play-Purchase-Token", purchaseToken)
+                    .build())
+            }.connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS).readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).callTimeout(75, java.util.concurrent.TimeUnit.SECONDS).build())
+            .baseUrl("https://europe-west1-snapcal-9b8e5.cloudfunctions.net/aiProxy/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
         return retrofit.create(com.kkaloai.app.data.remote.GroqApiService::class.java)

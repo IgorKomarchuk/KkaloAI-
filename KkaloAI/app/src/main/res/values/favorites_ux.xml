@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="favorite_target_date">Add to diary · %1$s</string>
+    <string name="favorite_add_diary">Add this meal to the selected diary day</string>
+    <string name="favorite_added_diary">Added to your diary</string>
+    <string name="favorite_save_failed">Could not save this meal. Please try again.</string>
+    <string name="favorite_update_failed">Could not update Favorites. Please try again.</string>
+</resources>

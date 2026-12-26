@@ -7,7 +7,6 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.provider.Settings
 import android.speech.RecognizerIntent
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -18,6 +17,11 @@ import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,17 +41,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.kkaloai.app.R
 
 @Composable
 fun ScannerScreen(
     viewModel: ScannerViewModel = hiltViewModel(),
-    onResultFound: (com.kkaloai.app.data.model.GeminiFoodResponse) -> Unit
+    onResultFound: (com.kkaloai.app.data.model.GeminiFoodResponse) -> Unit,
+    onManual: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
     val userHint by viewModel.userHint.collectAsState()
+    var cameraFailed by remember { mutableStateOf(false) }
+    var captureFailed by remember { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -76,13 +86,26 @@ fun ScannerScreen(
         }
     }
 
-    LaunchedEffect(hasCameraPermission, controller, lifecycleOwner) {
+    DisposableEffect(hasCameraPermission, controller, lifecycleOwner) {
         if (hasCameraPermission) {
-            controller.bindToLifecycle(lifecycleOwner)
+            runCatching { controller.bindToLifecycle(lifecycleOwner) }
+                .onSuccess { cameraFailed = false }.onFailure { cameraFailed = true }
         } else {
             controller.unbind()
         }
+        onDispose { controller.unbind() }
     }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(viewModel) { onDispose { viewModel.clearInput() } }
 
     val voiceEmptyMsg = stringResource(R.string.scan_voice_empty)
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -111,7 +134,7 @@ fun ScannerScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (hasCameraPermission) {
+        if (hasCameraPermission && !cameraFailed) {
             AndroidView(
                 factory = {
                     PreviewView(it).apply {
@@ -126,8 +149,9 @@ fun ScannerScreen(
                 modifier = Modifier.fillMaxSize().background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.scan_permission_required), color = Color.White)
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(if (cameraFailed) R.string.ux_capture_error else R.string.scan_permission_required), color = Color.White)
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(onClick = {
                         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -137,6 +161,13 @@ fun ScannerScreen(
                     }) {
                         Text(stringResource(R.string.scan_open_settings))
                     }
+                    OutlinedButton(onClick = onManual) { Text(stringResource(R.string.ux_manual), color = Color.White) }
+                    TextButton(onClick = {
+                        runCatching { voiceLauncher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        }) }.onFailure { Toast.makeText(context, R.string.ux_voice_fail, Toast.LENGTH_SHORT).show() }
+                    }) { Text(stringResource(R.string.ux_continue_voice), color = Color.White) }
+                    Text(stringResource(R.string.ux_voice_note), color = Color.White, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -147,14 +178,15 @@ fun ScannerScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        ScannerHud(
-            isLoading = uiState is ScannerUiState.Loading,
+        if (hasCameraPermission && !cameraFailed) ScannerHud(
+            isLoading = uiState is ScannerUiState.Loading || isCapturing,
             userHint = userHint ?: "",
             onHintChange = { viewModel.updateUserHint(it) },
             onCaptureClick = {
-                capturePhoto(controller, context) { bitmap ->
-                    viewModel.onImageCaptured(bitmap)
-                }
+                isCapturing = true
+                capturePhoto(controller, context,
+                    onError = { isCapturing = false; captureFailed = true },
+                    onBitmapCaptured = { bitmap -> isCapturing = false; viewModel.onImageCaptured(bitmap) })
             },
             onVoiceClick = {
                 val voicePrompt = context.getString(R.string.scan_voice_prompt)
@@ -169,17 +201,31 @@ fun ScannerScreen(
                 if (launched.isFailure) {
                     Toast.makeText(context, R.string.scan_voice_unavailable, Toast.LENGTH_SHORT).show()
                 }
-            }
+            },
+            onManual = onManual
+        )
+
+        if (captureFailed) AlertDialog(
+            onDismissRequest = { captureFailed = false },
+            title = { Text(stringResource(R.string.err_title)) },
+            text = { Text(stringResource(R.string.ux_capture_error)) },
+            confirmButton = { TextButton(onClick = { captureFailed = false; onManual() }) { Text(stringResource(R.string.ux_manual)) } },
+            dismissButton = { TextButton(onClick = { captureFailed = false }) { Text(stringResource(R.string.err_retry)) } }
         )
 
         when (val s = uiState) {
             is ScannerUiState.Error -> ErrorDialog(
                 error = s.error,
                 onRetry = { viewModel.retryLast() },
-                onDismiss = { viewModel.resetState() }
+                onDismiss = { viewModel.resetState() },
+                onManual = onManual
             )
             is ScannerUiState.RecipeSuccess -> RecipeResultSheet(
                 response = s.response,
+                onSave = {
+                    onResultFound(s.response.toFoodResponse())
+                    viewModel.resetState()
+                },
                 onDismiss = { viewModel.resetState() }
             )
             is ScannerUiState.MenuSuccess -> MenuResultSheet(
@@ -203,12 +249,14 @@ private fun ScannerModeBar(
 ) {
     androidx.compose.foundation.layout.Row(
         modifier = modifier
+            .fillMaxWidth()
             .statusBarsPadding()
             .padding(top = 8.dp)
             .background(
                 Color.Black.copy(alpha = 0.45f),
                 androidx.compose.foundation.shape.RoundedCornerShape(50)
             )
+            .horizontalScroll(rememberScrollState())
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -219,10 +267,15 @@ private fun ScannerModeBar(
                 color = if (selected) Color(0xFFD4AF37) else Color.Transparent,
                 modifier = Modifier
                     .padding(2.dp)
-                    .clickable { onSelect(m) }
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(m) })
             ) {
                 Text(
-                    text = m.name,
+                    text = stringResource(when (m) {
+                        ScannerMode.FOOD -> R.string.scanner_mode_food
+                        ScannerMode.RECIPE -> R.string.scanner_mode_recipe
+                        ScannerMode.MENU -> R.string.scanner_mode_menu
+                        ScannerMode.FRIDGE -> R.string.scanner_mode_fridge
+                    }),
                     color = if (selected) Color.Black else Color.White,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelMedium
@@ -235,6 +288,7 @@ private fun ScannerModeBar(
 @Composable
 private fun RecipeResultSheet(
     response: com.kkaloai.app.data.model.RecipeScanResponse,
+    onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -242,19 +296,31 @@ private fun RecipeResultSheet(
         title = { Text(response.recipeName) },
         text = {
             androidx.compose.foundation.layout.Column {
-                Text("Servings: ${response.servings} • ${response.totalCalories} kcal")
+                Text(stringResource(R.string.scanner_recipe_total, response.servings, response.totalCalories))
                 Spacer(Modifier.height(8.dp))
-                Text("Per serving: ${response.perServing.calories} kcal • P ${response.perServing.proteins.toInt()}g • C ${response.perServing.carbs.toInt()}g • F ${response.perServing.fats.toInt()}g")
+                Text(stringResource(R.string.scanner_recipe_serving, response.perServing.calories, response.perServing.proteins.toInt(), response.perServing.carbs.toInt(), response.perServing.fats.toInt()))
                 Spacer(Modifier.height(8.dp))
                 Text(response.summary, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("OK") }
+            androidx.compose.material3.TextButton(onClick = onSave) { Text(stringResource(R.string.scanner_review_serving)) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ux_close)) }
         }
     )
 }
 
+
+private fun com.kkaloai.app.data.model.RecipeScanResponse.toFoodResponse(): com.kkaloai.app.data.model.GeminiFoodResponse {
+    val serving = perServing.copy(name = recipeName.ifBlank { perServing.name })
+    return com.kkaloai.app.data.model.GeminiFoodResponse(
+        items = listOf(serving),
+        totalCalories = serving.calories,
+        summary = summary
+    )
+}
 @Composable
 private fun MenuResultSheet(
     response: com.kkaloai.app.data.model.MenuScanResponse,
@@ -262,7 +328,7 @@ private fun MenuResultSheet(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Menu (${response.items.size} dishes)") },
+        title = { Text(stringResource(R.string.scanner_menu_title, response.items.size)) },
         text = {
             LazyColumn {
                 items(response.items) { item ->
@@ -281,14 +347,14 @@ private fun MenuResultSheet(
                         Spacer(Modifier.width(8.dp))
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
                             Text(item.name, style = MaterialTheme.typography.bodyMedium)
-                            Text("${item.estimatedCalories} kcal • score ${item.healthScore}/10", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.scanner_menu_score, item.estimatedCalories, item.healthScore), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ux_close)) }
         }
     )
 }
@@ -300,22 +366,22 @@ private fun FridgeResultSheet(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Fridge (${response.suggestions.size} ideas)") },
+        title = { Text(stringResource(R.string.scanner_fridge_title, response.suggestions.size)) },
         text = {
             LazyColumn {
                 items(response.suggestions) { s ->
                     androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 6.dp)) {
                         Text(s.name, style = MaterialTheme.typography.titleSmall)
-                        Text("${s.estimatedKcalPerServing} kcal · ${s.whyGoodForUser}", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.scanner_fridge_item, s.estimatedKcalPerServing, s.whyGoodForUser), style = MaterialTheme.typography.labelSmall)
                         if (s.ingredientsMissing.isNotEmpty()) {
-                            Text("Missing: ${s.ingredientsMissing.joinToString()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.scanner_missing, s.ingredientsMissing.joinToString()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.ux_close)) }
         }
     )
 }
@@ -326,27 +392,35 @@ fun ScannerHud(
     userHint: String,
     onHintChange: (String) -> Unit,
     onCaptureClick: () -> Unit,
-    onVoiceClick: () -> Unit = {}
+    onVoiceClick: () -> Unit = {},
+    onManual: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom
     ) {
         if (!isLoading) {
+            Text(stringResource(R.string.ux_scan_note), color = Color.White, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.background(Color.Black.copy(alpha = .6f)).padding(8.dp))
+            Text(stringResource(R.string.ux_voice_note), color = Color.White, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.background(Color.Black.copy(alpha = .6f)).padding(8.dp))
             TextField(
                 value = userHint,
                 onValueChange = onHintChange,
-                placeholder = { Text(stringResource(R.string.scan_hint_placeholder), color = Color.White.copy(alpha = 0.6f)) },
+                placeholder = { Text(stringResource(R.string.scan_hint_placeholder), color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 20.dp),
                 shape = MaterialTheme.shapes.medium
             )
         }
+        TextButton(onClick = onManual) { Text(stringResource(R.string.ux_manual), color = Color.White) }
 
         Box(
             contentAlignment = Alignment.Center,
@@ -398,7 +472,8 @@ fun ScannerHud(
 fun ErrorDialog(
     error: com.kkaloai.app.util.ScannerError,
     onRetry: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onManual: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -410,8 +485,11 @@ fun ErrorDialog(
             }
         },
         dismissButton = {
+            Column {
+                TextButton(onClick = onManual) { Text(stringResource(R.string.ux_manual)) }
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.err_dismiss))
+            }
             }
         }
     )
@@ -420,24 +498,27 @@ fun ErrorDialog(
 private fun capturePhoto(
     controller: LifecycleCameraController,
     context: android.content.Context,
+    onError: () -> Unit,
     onBitmapCaptured: (Bitmap) -> Unit
 ) {
     val mainExecutor = ContextCompat.getMainExecutor(context)
-    controller.takePicture(
+    try { controller.takePicture(
         mainExecutor,
         object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
-                val bitmap = image.toBitmap()
-                val rotatedBitmap = rotateBitmap(bitmap, image.imageInfo.rotationDegrees)
-                onBitmapCaptured(rotatedBitmap)
-                image.close()
+                try {
+                    val bitmap = image.toBitmap()
+                    val rotatedBitmap = rotateBitmap(bitmap, image.imageInfo.rotationDegrees)
+                    onBitmapCaptured(rotatedBitmap)
+                } catch (_: Exception) { onError() }
+                finally { image.close() }
             }
 
             override fun onError(exception: ImageCaptureException) {
-                Log.e("ScannerScreen", "Capture failed", exception)
+                onError()
             }
         }
-    )
+    ) } catch (_: Exception) { onError() }
 }
 
 private fun rotateBitmap(bitmap: Bitmap, rotationDegrees: Int): Bitmap {

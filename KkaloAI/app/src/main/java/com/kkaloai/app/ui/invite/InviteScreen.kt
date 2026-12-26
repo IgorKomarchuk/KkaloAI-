@@ -110,6 +110,7 @@ fun InviteScreen(
             ) {
                 OutlinedButton(
                     onClick = { copyToClipboard(context, state.code, copiedToast) },
+                    enabled = state.code.isNotBlank(),
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -119,6 +120,7 @@ fun InviteScreen(
                 }
                 Button(
                     onClick = { shareInvite(context, shareText, chooserTitle) },
+                    enabled = state.code.isNotBlank(),
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -141,7 +143,7 @@ fun InviteScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         StatCell(stringResource(R.string.inv_stat_invited), "${state.count}")
-                        StatCell(stringResource(R.string.inv_stat_earned), "${state.count}")
+                        StatCell(stringResource(R.string.inv_stat_earned), "—")
                         StatCell(
                             stringResource(R.string.inv_stat_next),
                             stringResource(if (state.count == 0) R.string.inv_stat_next_first else R.string.inv_stat_next_none)

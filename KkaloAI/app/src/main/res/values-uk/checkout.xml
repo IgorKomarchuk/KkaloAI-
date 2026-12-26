@@ -1,0 +1,11 @@
+<resources>
+    <string name="pw_meal_title">Записуйте свої страви</string>
+    <string name="pw_meal_body">Отримуйте оцінку калорій і БЖВ за фото чи голосовим описом. Уточнюйте порції перед збереженням.</string>
+    <string name="pw_annual_comparison">На %1$d%% дешевше за 12 місячних оплат</string>
+    <string name="pw_subscribe_price">Підписатися · %1$s</string>
+    <string name="demo_question">Скільки ви з’їли?</string>
+    <string name="demo_action">Виберіть половину порції й подивіться, як зміняться калорії та БЖВ.</string>
+    <string name="demo_half">Половина</string>
+    <string name="demo_full">Ціла</string>
+    <string name="demo_double">Подвійна</string>
+</resources>

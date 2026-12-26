@@ -61,9 +61,14 @@ class HealthConnectManager @Inject constructor(
         carbs: Float,
         fats: Float,
         startTime: Instant,
-        endTime: Instant = startTime.plusSeconds(300)
+        endTime: Instant = startTime.plusSeconds(300),
+        clientRecordId: String? = null
     ) {
         val record = NutritionRecord(
+            metadata = androidx.health.connect.client.records.metadata.Metadata(
+                clientRecordId = clientRecordId,
+                clientRecordVersion = if (clientRecordId == null) 0L else System.currentTimeMillis()
+            ),
             startTime = startTime,
             startZoneOffset = ZonedDateTime.now().offset,
             endTime = endTime,
@@ -77,8 +82,17 @@ class HealthConnectManager @Inject constructor(
         healthConnectClient.insertRecords(listOf(record))
     }
 
-    suspend fun writeWater(amountMl: Int, timestamp: Instant = Instant.now()) {
+    suspend fun deleteMeal(clientRecordId: String) {
+        healthConnectClient.deleteRecords(NutritionRecord::class, emptyList(), listOf(clientRecordId))
+    }
+
+    suspend fun deleteWater(clientRecordId: String) {
+        healthConnectClient.deleteRecords(HydrationRecord::class, emptyList(), listOf(clientRecordId))
+    }
+
+    suspend fun writeWater(amountMl: Int, timestamp: Instant = Instant.now(), clientRecordId: String? = null) {
         val record = HydrationRecord(
+            metadata = androidx.health.connect.client.records.metadata.Metadata(clientRecordId = clientRecordId),
             startTime = timestamp,
             startZoneOffset = ZonedDateTime.now().offset,
             endTime = timestamp.plusSeconds(60),

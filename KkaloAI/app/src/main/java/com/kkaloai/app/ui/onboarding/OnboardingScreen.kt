@@ -1,620 +1,377 @@
 package com.kkaloai.app.ui.onboarding
 
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
-import androidx.health.connect.client.PermissionController
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kkaloai.app.R
 import com.kkaloai.app.data.local.ActivityLevel
 import com.kkaloai.app.data.local.HealthGoal
 import com.kkaloai.app.data.local.Sex
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
-private const val PAGE_COUNT = 10
+private const val ONBOARDING_STEPS = 3
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel(),
     onFinish: () -> Unit
 ) {
-    val pagerState = rememberPagerState(pageCount = { PAGE_COUNT })
-    val scope = rememberCoroutineScope()
-    val lastPage = PAGE_COUNT - 1
-
-    var showLangSheet by remember { mutableStateOf(false) }
-    if (showLangSheet) {
-        LanguagePickerSheet(onDismiss = { showLangSheet = false })
+    val state by viewModel.state.collectAsState()
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var portion by rememberSaveable { mutableFloatStateOf(1f) }
+    var triedPortion by rememberSaveable { mutableStateOf(false) }
+    var showValidation by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(step) {
+        scroll.scrollTo(0)
+        viewModel.onStepVisible(step)
     }
+    BackHandler(enabled = step > 0 && !state.saving) { step-- }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF121212), Color(0xFF1E1E1E))
-                )
-            )
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = false
-        ) { page ->
-            when (page) {
-                0 -> WelcomePage()
-                1 -> GoalPage(viewModel)
-                2 -> SexAgePage(viewModel)
-                3 -> HeightPage(viewModel)
-                4 -> WeightPage(viewModel)
-                5 -> ActivityPage(viewModel)
-                6 -> RatePage(viewModel)
-                7 -> SpecialHealthPage(viewModel)
-                8 -> RevealPage(viewModel)
-                9 -> HealthConnectPage(viewModel)
-            }
-        }
-
-        // Top progress bar
-        LinearProgressIndicator(
-            progress = { (pagerState.currentPage + 1) / PAGE_COUNT.toFloat() },
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(top = 8.dp, start = 24.dp, end = 56.dp)
-                .align(Alignment.TopStart),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = Color.White.copy(alpha = 0.12f)
-        )
-
-        if (pagerState.currentPage == 0) {
-            IconButton(
-                onClick = { showLangSheet = true },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 4.dp, end = 12.dp)
-            ) {
-                Icon(
-                    Icons.Default.Language,
-                    contentDescription = stringResource(R.string.onb_language_cd),
-                    tint = Color.White
-                )
-            }
-        }
-
-        // Buttons
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(24.dp)
-                .align(Alignment.BottomCenter),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (pagerState.currentPage > 0) {
-                OutlinedButton(
-                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                    modifier = Modifier.height(56.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.onb_back),
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            Button(
-                onClick = {
-                    if (pagerState.currentPage < lastPage) {
-                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                    } else {
-                        viewModel.persistChoices()
-                        onFinish()
-                    }
-                },
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(
-                    text = stringResource(
-                        if (pagerState.currentPage < lastPage) R.string.onb_continue
-                        else R.string.onb_get_started
-                    ),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LanguagePickerSheet(onDismiss: () -> Unit) {
-    val current = AppCompatDelegate.getApplicationLocales().get(0)?.language ?: "en"
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.navigationBarsPadding().padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.onb_language),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LanguageRow(stringResource(R.string.onb_lang_english), current == "en") {
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en")); onDismiss()
-            }
-            LanguageRow(stringResource(R.string.onb_lang_ukrainian), current == "uk") {
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("uk")); onDismiss()
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun LanguageRow(label: String, selected: Boolean, onPick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onPick).padding(vertical = 12.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun PageFrame(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 80.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        if (subtitle != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(subtitle, color = Color.Gray, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        }
-        Spacer(modifier = Modifier.height(32.dp))
-        content()
-    }
-}
-
-@Composable
-fun WelcomePage() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = stringResource(R.string.onb_welcome_title),
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.onb_welcome_subtitle),
-            color = Color.Gray,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-fun GoalPage(vm: OnboardingViewModel) {
-    val selected by vm.selectedGoal.collectAsState()
-    PageFrame(
-        title = stringResource(R.string.onb_goal_title),
-        subtitle = stringResource(R.string.onb_goal_subtitle)
-    ) {
-        GoalOption(
-            stringResource(R.string.onb_goal_lose),
-            stringResource(R.string.onb_goal_lose_sub),
-            selected == HealthGoal.LOSS
-        ) { vm.selectGoal(HealthGoal.LOSS) }
-        Spacer(Modifier.height(12.dp))
-        GoalOption(
-            stringResource(R.string.onb_goal_maintain),
-            stringResource(R.string.onb_goal_maintain_sub),
-            selected == HealthGoal.MAINTAIN
-        ) { vm.selectGoal(HealthGoal.MAINTAIN) }
-        Spacer(Modifier.height(12.dp))
-        GoalOption(
-            stringResource(R.string.onb_goal_bulk),
-            stringResource(R.string.onb_goal_bulk_sub),
-            selected == HealthGoal.BULK
-        ) { vm.selectGoal(HealthGoal.BULK) }
-    }
-}
-
-@Composable
-private fun GoalOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.15f)
-    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.04f)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
-            .border(2.dp, borderColor, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(20.dp)
-    ) {
-        Column {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, color = Color.Gray, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-@Composable
-fun SexAgePage(vm: OnboardingViewModel) {
-    val sex by vm.sex.collectAsState()
-    val age by vm.age.collectAsState()
-    PageFrame(
-        title = stringResource(R.string.onb_sexage_title),
-        subtitle = stringResource(R.string.onb_sexage_subtitle)
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            SexOption(stringResource(R.string.onb_sex_female), sex == Sex.FEMALE, Modifier.weight(1f)) { vm.setSex(Sex.FEMALE) }
-            SexOption(stringResource(R.string.onb_sex_male), sex == Sex.MALE, Modifier.weight(1f)) { vm.setSex(Sex.MALE) }
-        }
-        Spacer(Modifier.height(32.dp))
-        Text(
-            text = stringResource(R.string.onb_age_label, age),
-            color = Color.White,
-            style = MaterialTheme.typography.titleMedium
-        )
-        Slider(
-            value = age.toFloat(),
-            onValueChange = { vm.setAge(it.toInt()) },
-            valueRange = 13f..80f
-        )
-    }
-}
-
-@Composable
-private fun SexOption(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.15f)
-    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.04f)
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
-            .border(2.dp, borderColor, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 24.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = Color.White, fontWeight = FontWeight.Bold) }
-}
-
-@Composable
-fun HeightPage(vm: OnboardingViewModel) {
-    val h by vm.heightCm.collectAsState()
-    PageFrame(
-        title = stringResource(R.string.onb_height_title),
-        subtitle = stringResource(R.string.onb_height_value, h)
-    ) {
-        Slider(value = h.toFloat(), onValueChange = { vm.setHeight(it.toInt()) }, valueRange = 140f..210f)
-    }
-}
-
-@Composable
-fun WeightPage(vm: OnboardingViewModel) {
-    val w by vm.weightKg.collectAsState()
-    PageFrame(
-        title = stringResource(R.string.onb_weight_title),
-        subtitle = stringResource(R.string.onb_weight_value, w.roundToInt())
-    ) {
-        Slider(value = w, onValueChange = { vm.setWeight(it) }, valueRange = 40f..200f)
-    }
-}
-
-@Composable
-fun ActivityPage(vm: OnboardingViewModel) {
-    val a by vm.activity.collectAsState()
-    val items = listOf(
-        Triple(stringResource(R.string.onb_activity_sedentary), stringResource(R.string.onb_activity_sedentary_sub), ActivityLevel.SEDENTARY),
-        Triple(stringResource(R.string.onb_activity_light), stringResource(R.string.onb_activity_light_sub), ActivityLevel.LIGHT),
-        Triple(stringResource(R.string.onb_activity_moderate), stringResource(R.string.onb_activity_moderate_sub), ActivityLevel.MODERATE),
-        Triple(stringResource(R.string.onb_activity_active), stringResource(R.string.onb_activity_active_sub), ActivityLevel.ACTIVE),
-        Triple(stringResource(R.string.onb_activity_very_active), stringResource(R.string.onb_activity_very_active_sub), ActivityLevel.VERY_ACTIVE)
-    )
-    PageFrame(
-        title = stringResource(R.string.onb_activity_title),
-        subtitle = stringResource(R.string.onb_activity_subtitle)
-    ) {
-        items.forEach { (title, sub, level) ->
-            GoalOption(title, sub, a == level) { vm.setActivity(level) }
-            Spacer(Modifier.height(8.dp))
-        }
-    }
-}
-
-@Composable
-fun RatePage(vm: OnboardingViewModel) {
-    val r by vm.weeklyRate.collectAsState()
-    val goal by vm.selectedGoal.collectAsState()
-    val subtitle = when (goal) {
-        HealthGoal.LOSS -> stringResource(R.string.onb_pace_lose, r)
-        HealthGoal.BULK -> stringResource(R.string.onb_pace_gain, r)
-        HealthGoal.MAINTAIN -> stringResource(R.string.onb_pace_maintain_skip)
-    }
-    PageFrame(
-        title = stringResource(R.string.onb_pace_title),
-        subtitle = subtitle
-    ) {
-        if (goal != HealthGoal.MAINTAIN) {
-            Slider(
-                value = r,
-                onValueChange = { vm.setWeeklyRate(it) },
-                valueRange = 0.25f..1f,
-                steps = 2
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(stringResource(R.string.onb_pace_slow), color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text(stringResource(R.string.onb_pace_balanced), color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-                Text(stringResource(R.string.onb_pace_aggressive), color = Color.Gray, style = MaterialTheme.typography.labelSmall)
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .padding(28.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("⚖️", fontSize = 56.sp)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.onb_pace_maintain_explainer),
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SpecialHealthPage(vm: OnboardingViewModel) {
-    val glp1 by vm.glp1.collectAsState()
-    val hormonal by vm.hormonal.collectAsState()
-    PageFrame(
-        title = stringResource(R.string.onb_special_title),
-        subtitle = stringResource(R.string.onb_special_subtitle)
-    ) {
-        HealthToggle(
-            stringResource(R.string.onb_glp1_title),
-            stringResource(R.string.onb_glp1_sub),
-            glp1
-        ) { vm.toggleGlp1(it) }
-        Spacer(Modifier.height(12.dp))
-        HealthToggle(
-            stringResource(R.string.onb_hormonal_title),
-            stringResource(R.string.onb_hormonal_sub),
-            hormonal
-        ) { vm.toggleHormonal(it) }
-    }
-}
-
-@Composable
-private fun HealthToggle(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.05f)),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = Color.Gray, style = MaterialTheme.typography.labelMedium)
-            }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
-        }
-    }
-}
-
-@Composable
-fun RevealPage(vm: OnboardingViewModel) {
-    // Recompute on every input change — collect all upstream StateFlows so Compose recomposes.
-    val sex by vm.sex.collectAsState()
-    val age by vm.age.collectAsState()
-    val heightCm by vm.heightCm.collectAsState()
-    val weightKg by vm.weightKg.collectAsState()
-    val activity by vm.activity.collectAsState()
-    val goal by vm.selectedGoal.collectAsState()
-    val rate by vm.weeklyRate.collectAsState()
-    val calories = remember(sex, age, heightCm, weightKg, activity, goal, rate) { vm.computedCalories }
-    val animated by animateFloatAsState(targetValue = calories.toFloat(), label = "calorie_reveal")
-
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            "🎯",
-            fontSize = 64.sp
-        )
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.onb_reveal_plan),
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.Gray
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "${animated.roundToInt()}",
-            fontSize = 96.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = stringResource(R.string.onb_reveal_kcal_day),
-            style = MaterialTheme.typography.titleLarge,
-            color = Color.White
-        )
-        Spacer(Modifier.height(32.dp))
-        Text(
-            text = stringResource(R.string.onb_reveal_explainer),
-            color = Color.Gray,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.onb_reveal_motivation),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleMedium
-        )
-    }
-}
-
-@Composable
-fun HealthConnectPage(viewModel: OnboardingViewModel) {
-    val granted by viewModel.healthPermissionsGranted.collectAsState()
-    val availability = viewModel.healthConnectAvailability
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract()
-    ) { _ -> viewModel.checkHealthPermissions() }
-
-    PageFrame(
-        title = stringResource(R.string.onb_hc_title),
-        subtitle = stringResource(R.string.onb_hc_subtitle)
-    ) {
-        when (availability) {
-            com.kkaloai.app.data.health.HealthConnectManager.Availability.AVAILABLE -> {
-                if (granted) {
-                    Text(
-                        text = stringResource(R.string.onb_hc_granted),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Button(
-                        onClick = {
-                            runCatching { permissionLauncher.launch(viewModel.healthPermissions) }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.1f))
-                    ) {
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = stringResource(R.string.onb_hc_enable),
-                            color = Color.White
+                            stringResource(R.string.ux_onb_step, step + 1),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        LanguagePicker(enabled = !state.saving)
                     }
+                    LinearProgressIndicator(
+                        progress = { (step + 1f) / ONBOARDING_STEPS },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
                 }
-            }
-            com.kkaloai.app.data.health.HealthConnectManager.Availability.PROVIDER_NOT_INSTALLED -> {
-                InstallHealthConnectAction(
-                    prompt = stringResource(R.string.onb_hc_install_prompt),
-                    cta = stringResource(R.string.onb_hc_install_cta),
-                    context = context
-                )
-            }
-            com.kkaloai.app.data.health.HealthConnectManager.Availability.PROVIDER_UPDATE_NEEDED -> {
-                InstallHealthConnectAction(
-                    prompt = stringResource(R.string.onb_hc_update_prompt),
-                    cta = stringResource(R.string.onb_hc_update_cta),
-                    context = context
-                )
-            }
-            com.kkaloai.app.data.health.HealthConnectManager.Availability.UNAVAILABLE -> {
-                Text(
-                    text = stringResource(R.string.onb_hc_unavailable),
-                    color = Color.Gray,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InstallHealthConnectAction(
-    prompt: String,
-    cta: String,
-    context: android.content.Context
-) {
-    Text(
-        text = prompt,
-        color = Color.Gray,
-        style = MaterialTheme.typography.bodyMedium,
-        textAlign = TextAlign.Center
-    )
-    Spacer(Modifier.height(16.dp))
-    Button(
-        onClick = {
-            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                setPackage("com.android.vending")
-                data = android.net.Uri.parse("market://details?id=com.google.android.apps.healthdata")
-            }
-            runCatching {
-                context.startActivity(intent)
-            }.onFailure {
-                val web = android.content.Intent(
-                    android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")
-                )
-                runCatching { context.startActivity(web) }
             }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.1f))
-    ) {
-        Text(text = cta, color = Color.White)
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (state.saveFailed) Text(
+                        stringResource(R.string.ux_onb_save_error),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (step == 1 && showValidation && state.profile.errors().isNotEmpty()) Text(
+                        stringResource(R.string.ux_onb_profile_error),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (step > 0) OutlinedButton(
+                            onClick = { step-- },
+                            enabled = !state.saving,
+                            modifier = Modifier.heightIn(min = 52.dp)
+                        ) { Text(stringResource(R.string.ux_onb_back)) }
+                        Button(
+                            onClick = {
+                                if (step == 1 && state.profile.errors().isNotEmpty()) showValidation = true
+                                else if (step < ONBOARDING_STEPS - 1) step++
+                                else viewModel.persistChoices(onFinish)
+                            },
+                            enabled = !state.loading && !state.loadFailed && !state.saving,
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(stringResource(when {
+                                state.saving -> R.string.ux_onb_saving
+                                step == ONBOARDING_STEPS - 1 -> R.string.ux_onb_choose_subscription
+                                else -> R.string.ux_onb_continue
+                            }))
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            if (state.loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stringResource(R.string.ux_onb_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (state.loadFailed) {
+                InfoCard {
+                    Text(stringResource(R.string.ux_onb_load_error))
+                    TextButton(onClick = viewModel::loadProfile) { Text(stringResource(R.string.ux_onb_retry)) }
+                }
+            }
+            when (step) {
+                0 -> FoodSamplePage(portion, onPortionChange = {
+                    if (!triedPortion && it != portion) {
+                        triedPortion = true
+                        viewModel.onSampleAdjusted()
+                    }
+                    portion = it
+                })
+                1 -> ProfilePage(state.profile, showValidation, enabled = !state.loading && !state.loadFailed, update = viewModel::updateProfile)
+                2 -> SummaryPage(state, onEdit = { step = 1 })
+            }
+        }
     }
+}
+
+@Composable
+private fun LanguagePicker(enabled: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, enabled = enabled) {
+            Icon(Icons.Default.Language, contentDescription = stringResource(R.string.onb_language_cd))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((tag, name) in listOf("en" to "English", "uk" to "Українська")) {
+                DropdownMenuItem(text = { Text(name) }, onClick = {
+                    open = false
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageHeading(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun FoodSamplePage(portion: Float, onPortionChange: (Float) -> Unit) {
+    PageHeading(stringResource(R.string.demo_question), stringResource(R.string.demo_action))
+    InfoCard { Text(stringResource(R.string.ux_onb_paid_notice), style = MaterialTheme.typography.bodyMedium) }
+    val nutrition = OnboardingFoodSample.forPortion(portion)
+    OutlinedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Image(
+            painterResource(R.drawable.ux_demo_bowl),
+            contentDescription = stringResource(R.string.ux_onb_demo_photo),
+            modifier = Modifier.fillMaxWidth().height(132.dp),
+            contentScale = ContentScale.Crop
+        )
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ux_onb_demo_badge), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.ux_onb_demo_food), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.ux_onb_estimated_kcal, nutrition.calories), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MacroValue(stringResource(R.string.ux_onb_protein), nutrition.proteinG, Modifier.weight(1f))
+                MacroValue(stringResource(R.string.ux_onb_carbs), nutrition.carbsG, Modifier.weight(1f))
+                MacroValue(stringResource(R.string.ux_onb_fat), nutrition.fatG, Modifier.weight(1f))
+            }
+            Text(stringResource(R.string.ux_onb_portion, portion), style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0.5f to R.string.demo_half, 1f to R.string.demo_full, 2f to R.string.demo_double)
+                    .forEach { (size, title) ->
+                        FilterChip(
+                            selected = portion == size,
+                            onClick = { onPortionChange(size) },
+                            label = { Text(stringResource(title)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        )
+                    }
+            }
+            val sliderLabel = stringResource(R.string.ux_onb_portion_label)
+            Slider(
+                value = portion, onValueChange = onPortionChange,
+                valueRange = 0.5f..2f, steps = 5,
+                modifier = Modifier.semantics { contentDescription = sliderLabel }
+            )
+
+            Text(stringResource(R.string.ux_onb_demo_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MacroValue(label: String, grams: Int, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.ux_onb_grams, grams), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ProfilePage(
+    profile: OnboardingProfileDraft,
+    showValidation: Boolean,
+    enabled: Boolean,
+    update: ((OnboardingProfileDraft) -> OnboardingProfileDraft) -> Unit
+) {
+    PageHeading(stringResource(R.string.ux_onb_profile_title), stringResource(R.string.ux_onb_profile_intro))
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (goal in HealthGoal.entries) {
+            Choice(stringResource(goal.label()), profile.goal == goal, enabled) { update { it.copy(goal = goal) } }
+        }
+    }
+    InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.ux_onb_personalize), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ux_onb_personalize_note), style = MaterialTheme.typography.bodyMedium)
+            }
+            val switchLabel = stringResource(R.string.ux_onb_personalize_switch)
+            Switch(
+                checked = profile.personalize,
+                onCheckedChange = { checked -> update { it.copy(personalize = checked) } },
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = switchLabel }
+            )
+        }
+    }
+    if (profile.personalize) {
+        val errors = if (showValidation) profile.errors() else emptySet()
+        NumericInput(profile.age, stringResource(R.string.ux_onb_age), ProfileField.AGE in errors,
+            stringResource(R.string.ux_onb_age_error), enabled = enabled) { value -> update { it.copy(age = value) } }
+        NumericInput(profile.heightCm, stringResource(R.string.ux_onb_height), ProfileField.HEIGHT in errors,
+            stringResource(R.string.ux_onb_height_error), enabled = enabled) { value -> update { it.copy(heightCm = value) } }
+        NumericInput(profile.weightKg, stringResource(R.string.ux_onb_weight), ProfileField.WEIGHT in errors,
+            stringResource(R.string.ux_onb_weight_error), decimal = true, enabled = enabled) { value -> update { it.copy(weightKg = value) } }
+        Text(stringResource(R.string.ux_onb_formula_sex), style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice(stringResource(R.string.onb_sex_female), profile.sex == Sex.FEMALE, enabled) { update { it.copy(sex = Sex.FEMALE) } }
+            Choice(stringResource(R.string.onb_sex_male), profile.sex == Sex.MALE, enabled) { update { it.copy(sex = Sex.MALE) } }
+        }
+        val activities = ActivityLevel.entries.map { it to stringResource(it.label()) }
+        OptionMenu(stringResource(R.string.ux_onb_activity), stringResource(profile.activity.label()), activities, enabled) { selected ->
+            update { it.copy(activity = selected) }
+        }
+        if (profile.goal != HealthGoal.MAINTAIN) {
+            val rates = listOf(0.25f, 0.5f, 1f).map { it to stringResource(R.string.ux_onb_rate, it) }
+            OptionMenu(stringResource(R.string.ux_onb_pace), stringResource(R.string.ux_onb_rate, profile.weeklyRateKg), rates, enabled) { selected ->
+                update { it.copy(weeklyRateKg = selected) }
+            }
+        }
+    }
+    Text(stringResource(R.string.ux_onb_optional_later), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun NumericInput(
+    value: String, label: String, error: Boolean, errorText: String,
+    decimal: Boolean = false, enabled: Boolean, onChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { text ->
+            if (text.length <= 8 && text.all { it.isDigit() || (decimal && (it == '.' || it == ',')) }) onChange(text)
+        },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true, enabled = enabled, isError = error,
+        supportingText = if (error) { { Text(errorText) } } else null,
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number)
+    )
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
+            Spacer(Modifier.width(12.dp))
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionMenu(label: String, selected: String, options: List<Pair<T, String>>, enabled: Boolean, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Box {
+            OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(selected, Modifier.weight(1f))
+                Icon(Icons.Default.ExpandMore, contentDescription = null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                for ((value, title) in options) DropdownMenuItem(text = { Text(title) }, onClick = { open = false; onSelect(value) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryPage(state: OnboardingUiState, onEdit: () -> Unit) {
+    PageHeading(stringResource(R.string.ux_onb_summary_title), stringResource(R.string.ux_onb_summary_intro))
+    InfoCard {
+        Text(stringResource(state.profile.goal.label()), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ux_onb_daily_target), style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.ux_onb_kcal_day, state.calorieTarget), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(if (state.profile.personalize) R.string.ux_onb_target_estimate else R.string.ux_onb_target_existing), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onEdit, enabled = !state.saving) { Text(stringResource(R.string.ux_onb_review_profile)) }
+    }
+    Text(stringResource(R.string.ux_onb_next_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.ux_onb_next_body), style = MaterialTheme.typography.bodyLarge)
+    InfoCard { Text(stringResource(R.string.ux_onb_subscription_terms), style = MaterialTheme.typography.bodyMedium) }
+}
+
+private fun HealthGoal.label(): Int = when (this) {
+    HealthGoal.LOSS -> R.string.ux_onb_goal_loss
+    HealthGoal.MAINTAIN -> R.string.ux_onb_goal_maintain
+    HealthGoal.BULK -> R.string.ux_onb_goal_bulk
+}
+
+private fun ActivityLevel.label(): Int = when (this) {
+    ActivityLevel.SEDENTARY -> R.string.onb_activity_sedentary
+    ActivityLevel.LIGHT -> R.string.onb_activity_light
+    ActivityLevel.MODERATE -> R.string.onb_activity_moderate
+    ActivityLevel.ACTIVE -> R.string.onb_activity_active
+    ActivityLevel.VERY_ACTIVE -> R.string.onb_activity_very_active
 }

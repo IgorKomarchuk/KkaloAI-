@@ -45,10 +45,12 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
 
-        manager.notify(type.id, notif)
+        if (android.os.Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            manager.notify(type.id, notif)
+        }
 
         // Reschedule for next day (AlarmManager setExact is one-shot)
-        ReminderScheduler.rescheduleNext(context, type)
+        ReminderScheduler.rescheduleNext(context, type, intent.getIntExtra("scheduled_hour", type.defaultHour), intent.getIntExtra("scheduled_minute", type.defaultMinute))
     }
 
     companion object {

@@ -21,10 +21,16 @@ class FirestoreRepository @Inject constructor(
                 .set(meal)
                 .await()
             Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             FileLogger.e("FirestoreRepository", "Failed to sync meal: ${e.message}", e)
             Result.failure(e)
         }
+    }
+
+    suspend fun deleteMeal(userId: String, id: Int) {
+        firestore.collection("users").document(userId).collection("meals")
+            .document(id.toString()).delete().await()
     }
 
     suspend fun getMeals(userId: String): Result<List<MealEntry>> {
@@ -36,6 +42,7 @@ class FirestoreRepository @Inject constructor(
                 .await()
             val meals = snapshot.toObjects(MealEntry::class.java)
             Result.success(meals)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             FileLogger.e("FirestoreRepository", "Failed to fetch meals: ${e.message}", e)
             Result.failure(e)

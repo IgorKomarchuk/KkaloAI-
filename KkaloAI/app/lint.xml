@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <issue id="MissingTranslation">
+        <!-- Simplified Chinese covers the live paywall only. Other screens use default
+             resources. Still flag missing paywall strings or any other missing locale. -->
+        <ignore regexp="^&quot;(?:(?!pw_)[A-Za-z0-9_.]+|pw_trial_[A-Za-z0-9_]+|pw_plan_(?:annual|monthly)_price_default|pw_disclaimer)&quot; is not translated in &quot;zh(?:-r?CN)?&quot;(?: \(Chinese[^)]*\))?$" />
+    </issue>
+</lint>

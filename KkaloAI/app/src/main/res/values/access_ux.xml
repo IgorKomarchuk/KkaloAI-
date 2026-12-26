@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pw_access_checking_title">Checking your subscription</string>
+    <string name="pw_access_checking_body">We’re checking whether your Google Play account has access.</string>
+    <string name="pw_access_unavailable_title">Couldn’t verify your subscription</string>
+    <string name="pw_access_unavailable_body">Check your internet connection and make sure Google Play is signed in to the account you used to subscribe. Then try again.</string>
+    <string name="pw_access_restoring">Checking purchases…</string>
+    <string name="pw_access_view_plans">View subscription plans</string>
+    <string name="pw_access_billed_annually">Billed annually</string>
+    <string name="pw_access_benefit_recognition">AI food recognition from photos or voice</string>
+    <string name="pw_access_benefit_diary">Food diary, calories, and macronutrients</string>
+</resources>

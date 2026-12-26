@@ -37,6 +37,10 @@
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken
 
+# Groq wire DTOs use Gson's default reflective field names (no SerializedName).
+# Keep their fields and constructors so R8 cannot remove/rename JSON keys.
+-keep class com.kkaloai.app.data.remote.Groq** { *; }
+
 # --- Retrofit / OkHttp ---
 -dontwarn okhttp3.**
 -dontwarn okio.**

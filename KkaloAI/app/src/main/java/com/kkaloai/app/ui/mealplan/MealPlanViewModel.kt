@@ -1,6 +1,7 @@
 package com.kkaloai.app.ui.mealplan
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kkaloai.app.data.local.MealDao
@@ -30,13 +31,18 @@ sealed class MealPlanUiState {
 class MealPlanViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val geminiRepository: GeminiRepository,
+    private val database: com.kkaloai.app.data.local.KkaloAiDatabase,
     private val mealDao: MealDao
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<MealPlanUiState>(MealPlanUiState.Idle)
     val state: StateFlow<MealPlanUiState> = _state
 
+    private var saving = false
+    private var savedPlan: WeeklyMealPlanResponse? = null
+
     fun generate() {
+        if (_state.value is MealPlanUiState.Loading || saving) return
         _state.value = MealPlanUiState.Loading
         viewModelScope.launch {
             geminiRepository.generateWeeklyMealPlan()
@@ -47,13 +53,18 @@ class MealPlanViewModel @Inject constructor(
 
     fun saveToDashboardAndSchedule() {
         val current = (_state.value as? MealPlanUiState.Loaded)?.plan ?: return
+        if (saving || savedPlan === current) return
+        saving = true
         viewModelScope.launch {
+          try {
+            val pending = mutableListOf<MealEntry>()
+            database.withTransaction {
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 8); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }
             current.days.forEachIndexed { dayIdx, day ->
                 day.meals.forEachIndexed { mealIdx, meal ->
-                    val ts = cal.timeInMillis + dayIdx * 86_400_000L + mealHourOffset(meal.timeOfDay) * 3_600_000L
+                    val ts = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, dayIdx); add(Calendar.HOUR_OF_DAY, mealHourOffset(meal.timeOfDay)) }.timeInMillis
                     val entry = MealEntry(
                         name = meal.name,
                         calories = meal.calories,
@@ -63,12 +74,16 @@ class MealPlanViewModel @Inject constructor(
                         timestamp = ts,
                         isPlanned = true
                     )
-                    mealDao.insertMeal(entry)
-                    PlannedMealNotifier.schedule(
-                        context, (ts / 1000).toInt(), meal.name, ts
-                    )
+                    val mealId = mealDao.insertMeal(entry).toInt()
+                    pending += entry.copy(id = mealId)
                 }
             }
+            }
+            savedPlan = current
+            pending.forEach { meal -> runCatching { PlannedMealNotifier.schedule(context, meal.id, meal.name, meal.timestamp) } }
+          } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { _state.value = MealPlanUiState.Error(ScannerError.fromException(e)) }
+            finally { saving = false }
         }
     }
 

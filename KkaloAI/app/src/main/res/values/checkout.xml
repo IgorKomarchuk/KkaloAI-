@@ -1,0 +1,11 @@
+<resources>
+    <string name="pw_meal_title">Log your own meals</string>
+    <string name="pw_meal_body">Get calorie and macro estimates from a photo or your voice. Review portions before saving.</string>
+    <string name="pw_annual_comparison">Save %1$d%% vs. 12 monthly payments</string>
+    <string name="pw_subscribe_price">Subscribe · %1$s</string>
+    <string name="demo_question">How much did you eat?</string>
+    <string name="demo_action">Try half a bowl and see how the calories and macros change.</string>
+    <string name="demo_half">Half</string>
+    <string name="demo_full">Full</string>
+    <string name="demo_double">Double</string>
+</resources>

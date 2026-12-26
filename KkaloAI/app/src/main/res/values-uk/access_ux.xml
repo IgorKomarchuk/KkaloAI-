@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pw_access_checking_title">Перевіряємо підписку</string>
+    <string name="pw_access_checking_body">Перевіряємо, чи має ваш обліковий запис Google Play доступ.</string>
+    <string name="pw_access_unavailable_title">Не вдалося перевірити підписку</string>
+    <string name="pw_access_unavailable_body">Перевірте з’єднання з інтернетом і переконайтеся, що в Google Play ви ввійшли в обліковий запис, з якого оформлювали підписку. Потім спробуйте ще раз.</string>
+    <string name="pw_access_restoring">Перевіряємо покупки…</string>
+    <string name="pw_access_view_plans">Переглянути плани підписки</string>
+    <string name="pw_access_billed_annually">Оплата раз на рік</string>
+    <string name="pw_access_benefit_recognition">Розпізнавання їжі за фото або голосовим описом</string>
+    <string name="pw_access_benefit_diary">Щоденник харчування, калорії та макронутрієнти</string>
+</resources>

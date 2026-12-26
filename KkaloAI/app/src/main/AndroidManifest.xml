@@ -38,6 +38,7 @@
         android:theme="@style/Theme.KkaloAi"
         tools:targetApi="34">
 
+
         <!-- Disable WorkManager default initializer so Hilt can provide its factory -->
         <provider
             android:name="androidx.startup.InitializationProvider"
@@ -91,13 +92,7 @@
             </intent-filter>
         </activity-alias>
 
-        <receiver
-            android:name="androidx.health.connect.client.HealthConnectClient$PermissionUpdatedReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="androidx.health.permissions.HEALTH_PERMISSION_REBOOT" />
-            </intent-filter>
-        </receiver>
+
 
         <receiver
             android:name=".notif.ReminderReceiver"
@@ -113,8 +108,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.PACKAGE_REPLACED" />
-                <data android:scheme="package" />
+
             </intent-filter>
         </receiver>
 

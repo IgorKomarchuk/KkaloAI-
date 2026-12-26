@@ -17,6 +17,8 @@ class BootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var userPreferences: UserPreferences
 
+    @Inject lateinit var mealDao: com.kkaloai.app.data.local.MealDao
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != "android.intent.action.MY_PACKAGE_REPLACED" &&
@@ -26,6 +28,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                mealDao.getAllPlanned().forEach { meal -> PlannedMealNotifier.schedule(context, meal.id, meal.name, meal.timestamp) }
                 if (userPreferences.reminderBreakfast.first()) {
                     ReminderScheduler.scheduleDaily(context, ReminderType.BREAKFAST, userPreferences.breakfastHour.first())
                 }

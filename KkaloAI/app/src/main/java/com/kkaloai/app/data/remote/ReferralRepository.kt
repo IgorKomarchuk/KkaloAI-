@@ -1,101 +1,71 @@
 package com.kkaloai.app.data.remote
 
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
 import com.kkaloai.app.data.auth.AuthManager
 import com.kkaloai.app.data.local.UserPreferences
-import com.kkaloai.app.util.FileLogger
+import com.kkaloai.app.util.AchievementEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.random.Random
 
-/**
- * Referral attribution layer.
- *
- * Code layout:
- *   referralCodes/{CODE}         →  { uid: "abc" }
- *   users/{uid}                  →  { referralCode, referredBy, referralCount, rewardEarned }
- *
- * Flow:
- *  1. On first Dashboard open we call ensureCode() — generates XXXXXX code for current user.
- *  2. When another user arrives via /invite/{CODE} deep link → we call claimInvite(code).
- *  3. claimInvite stores referredBy locally + bumps referrer's user doc referralCount + logs event.
- *  4. Real promo-code delivery (free month) happens outside the app via Play Developer API — this layer
- *     exposes rewardEarned so the Invite UI can show "You've earned N months".
- */
 @Singleton
 class ReferralRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val authManager: AuthManager,
     private val userPreferences: UserPreferences,
-    private val achievementEngine: com.kkaloai.app.util.AchievementEngine
+    private val achievementEngine: AchievementEngine
 ) {
     suspend fun ensureCode(): String {
-        userPreferences.myReferralCode.first()?.let { return it }
-        val uid = authManager.getUserId() ?: return generateLocalFallback()
-        val newCode = generateUniqueCode()
-        runCatching {
-            firestore.collection("referralCodes").document(newCode)
-                .set(mapOf("uid" to uid))
-                .await()
-            firestore.collection("users").document(uid)
-                .set(mapOf("referralCode" to newCode), SetOptions.merge())
-                .await()
-        }.onFailure { FileLogger.e("ReferralRepo", "ensureCode sync failed: ${it.message}", it) }
-        userPreferences.setReferralCode(newCode)
-        return newCode
+        val uid = authManager.getUserId() ?: authManager.signInAnonymously().getOrNull()?.uid ?: return ""
+        var code = userPreferences.myReferralCode.first() ?: generateCode()
+        repeat(3) {
+            val candidate = code
+            val registered = firestore.runTransaction { tx ->
+                val ref = firestore.collection("referralCodes").document(candidate)
+                val existing = tx.get(ref)
+                if (existing.exists()) existing.getString("uid") == uid
+                else { tx.set(ref, mapOf("uid" to uid)); true }
+            }.await()
+            if (registered) {
+                userPreferences.setReferralCode(candidate)
+                return candidate
+            }
+            code = generateCode()
+        }
+        error("Could not register referral code")
     }
 
-    private suspend fun generateLocalFallback(): String {
-        val code = generateUniqueCode()
-        userPreferences.setReferralCode(code)
-        return code
+    suspend fun refreshCount() {
+        val uid = authManager.getUserId() ?: return
+        val count = firestore.collection("referralClaims").whereEqualTo("inviterUid", uid).get().await().size()
+        userPreferences.setReferralCount(count)
     }
 
-    /**
-     * Called when someone opens the app via an invite deep link.
-     * Self-claiming is silently rejected server-side through ownership check.
-     */
     suspend fun claimInvite(code: String) {
         val normalized = code.uppercase().trim()
-        if (normalized.isBlank()) return
-        // Already claimed? Skip.
-        if (userPreferences.referredBy.first() != null) return
-
-        val currentUid = authManager.getUserId() ?: return
-        val codeDoc = runCatching {
-            firestore.collection("referralCodes").document(normalized).get().await()
-        }.getOrNull()
-        val inviterUid = codeDoc?.getString("uid")
-        if (inviterUid == null || inviterUid == currentUid) {
-            FileLogger.d("ReferralRepo", "Invalid or self-referral code: $normalized")
-            return
+        if (!normalized.matches(Regex("[A-Z0-9]{6}"))) return
+        val uid = authManager.getUserId() ?: authManager.signInAnonymously().getOrNull()?.uid ?: return
+        val accepted = firestore.runTransaction { tx ->
+            val claimRef = firestore.collection("referralClaims").document(uid)
+            val existing = tx.get(claimRef)
+            val codeDoc = tx.get(firestore.collection("referralCodes").document(normalized))
+            val inviter = codeDoc.getString("uid")
+            when {
+                existing.exists() -> existing.getString("code") == normalized
+                inviter == null || inviter == uid -> false
+                else -> { tx.set(claimRef, mapOf("code" to normalized, "inviterUid" to inviter)); true }
+            }
+        }.await()
+        if (accepted) {
+            userPreferences.setReferredBy(normalized)
+            achievementEngine.onInviteClaimed()
         }
-
-        userPreferences.setReferredBy(normalized)
-
-        runCatching {
-            firestore.collection("users").document(inviterUid)
-                .set(
-                    mapOf(
-                        "referralCount" to com.google.firebase.firestore.FieldValue.increment(1)
-                    ),
-                    SetOptions.merge()
-                )
-                .await()
-            firestore.collection("users").document(currentUid)
-                .set(mapOf("referredBy" to normalized), SetOptions.merge())
-                .await()
-        }.onFailure { FileLogger.e("ReferralRepo", "claimInvite sync failed: ${it.message}", it) }
-
-        achievementEngine.onInviteClaimed()
-        FileLogger.d("ReferralRepo", "Claimed invite $normalized from uid $inviterUid")
     }
-
-    private fun generateUniqueCode(): String {
-        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // no ambiguous 0/O, 1/I
-        return (1..6).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+    private fun generateCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = java.security.SecureRandom()
+        return (1..6).map { chars[random.nextInt(chars.length)] }.joinToString("")
     }
 }

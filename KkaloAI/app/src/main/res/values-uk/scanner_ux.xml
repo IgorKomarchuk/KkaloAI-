@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scanner_voice_title">Опишіть страву</string>
+    <string name="scanner_clear">Очистити</string>
+    <string name="scanner_mode_food">Їжа</string>
+    <string name="scanner_mode_recipe">Рецепт</string>
+    <string name="scanner_mode_menu">Меню</string>
+    <string name="scanner_mode_fridge">Холодильник</string>
+    <string name="scanner_recipe_total">Порцій: %1$d · Усього %2$d ккал</string>
+    <string name="scanner_recipe_serving">На порцію: %1$d ккал · Б %2$d г · В %3$d г · Ж %4$d г</string>
+    <string name="scanner_review_serving">Перевірити порцію</string>
+    <string name="scanner_menu_title">Меню · Страв: %1$d</string>
+    <string name="scanner_menu_score">%1$d ккал · Оцінка страви %2$d/10</string>
+    <string name="scanner_fridge_title">Холодильник · Ідей: %1$d</string>
+    <string name="scanner_fridge_item">%1$d ккал · %2$s</string>
+    <string name="scanner_missing">Бракує: %1$s</string>
+    <string name="scanner_barcode_note">Дані продукту завантажуються з Open Food Facts. Перевірте порцію перед збереженням.</string>
+    <string name="scanner_barcode_scanning">Відскануйте штрихкод продукту</string>
+</resources>

@@ -7,9 +7,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -35,6 +36,12 @@ import com.kkaloai.app.ui.settings.SettingsScreen
 import com.kkaloai.app.ui.favorites.FavoritesScreen
 import com.kkaloai.app.ui.weight.WeightEntryScreen
 import com.kkaloai.app.ui.theme.KkaloAiTheme
+import com.kkaloai.app.data.billing.SubscriptionAccessState
+import com.kkaloai.app.ui.paywall.SubscriptionRecoveryScreen
+import com.kkaloai.app.ui.scanner.VoiceEntryScreen
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.remember
+import com.google.gson.Gson
 import com.kkaloai.app.util.FileLogger
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -46,6 +53,7 @@ object Routes {
     const val PAYWALL = "paywall"
     const val DASHBOARD = "dashboard"
     const val SCANNER = "scanner"
+    const val VOICE = "voice"
     const val BARCODE = "barcode"
     const val CONFIRM = "confirm"
     const val SETTINGS = "settings"
@@ -73,9 +81,34 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var userPreferences: UserPreferences
 
+    @Inject lateinit var billingManager: com.kkaloai.app.data.billing.BillingManager
+
+    private val masConsentController = com.kkaloai.app.ads.MasConsentController()
+
+    override fun onResume() {
+        super.onResume()
+        billingManager.refreshEntitlements()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("mas_consent_diagnostic", false)) {
+            masConsentController.initializeForDiagnostics(this) { status ->
+                FileLogger.d("MasDiagnostic", status)
+                if (!isFinishing && !isDestroyed) {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("MAS consent diagnostic")
+                        .setMessage(status + "\nNo ads loaded. No AI reward granted.")
+                        .setPositiveButton("Close", null)
+                        .setNeutralButton("Privacy options") { _, _ ->
+                            masConsentController.showPrivacyOptions(this) { result ->
+                                FileLogger.d("MasDiagnostic", result)
+                            }
+                        }.show()
+                }
+            }
+        }
         FileLogger.d("MainActivity", "onCreate started")
 
         com.kkaloai.app.util.InAppUpdateManager.attach(this)
@@ -88,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                 authManager.signInAnonymously()
             }
             extractReferralCodeFromIntent(intent)?.let { code ->
-                referralRepository.claimInvite(code)
+                runCatching { referralRepository.claimInvite(code) }
             }
         }
 
@@ -103,13 +136,34 @@ class MainActivity : AppCompatActivity() {
         )
 
         setContent {
-            KkaloAiTheme {
+            val appearance by userPreferences.darkAppearance.collectAsState(initial = null)
+            val dark = appearance ?: isSystemInDarkTheme()
+            KkaloAiTheme(darkTheme = dark) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val navController = rememberNavController()
-                    var pendingResult by remember { mutableStateOf<GeminiFoodResponse?>(null) }
+                    val gson = remember { Gson() }
+                    var resultJson by rememberSaveable { mutableStateOf<String?>(null) }
+                    var scanDay by rememberSaveable { mutableStateOf<Long?>(null) }
+                    var savedEntries by rememberSaveable { mutableStateOf<IntArray?>(null) }
+                    var manualRequested by rememberSaveable { mutableStateOf(false) }
+
+                    fun openMealSource(route: String, day: Long?) {
+                        scanDay = day
+                        navController.navigate(route) { launchSingleTop = true }
+                    }
+
+                    fun showResult(response: GeminiFoodResponse) {
+                        resultJson = gson.toJson(response)
+                        navController.navigate(Routes.CONFIRM) { launchSingleTop = true }
+                    }
+
+                    fun manualFallback() {
+                        manualRequested = true
+                        navController.popBackStack(Routes.DASHBOARD, false)
+                    }
 
                     NavHost(
                         navController = navController,
@@ -127,32 +181,31 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
 
-                        composable(Routes.PAYWALL) {
-                            LaunchedEffect(Unit) { FileLogger.d("Navigation", "Navigated to PAYWALL") }
-                            PaywallScreen(
-                                onUnlocked = {
-                                    FileLogger.d("Navigation", "Unlocked -> DASHBOARD")
-                                    navController.navigate(Routes.DASHBOARD) {
-                                        popUpTo(Routes.PAYWALL) { inclusive = true }
-                                    }
+                        subscriptionScreen(Routes.PAYWALL, billingManager) {
+                            LaunchedEffect(Unit) {
+                                navController.navigate(Routes.DASHBOARD) {
+                                    popUpTo(Routes.PAYWALL) { inclusive = true }
+                                    launchSingleTop = true
                                 }
-                            )
+                            }
                         }
 
-                        composable(Routes.DASHBOARD) {
-                            LaunchedEffect(Unit) { FileLogger.d("Navigation", "Navigated to DASHBOARD") }
+                        subscriptionScreen(Routes.DASHBOARD, billingManager) {
                             DashboardScreen(
-                                onSnapClick = {
-                                    FileLogger.d("Navigation", "SnapClick -> SCANNER")
-                                    navController.navigate(Routes.SCANNER)
+                                onSnapClick = { openMealSource(Routes.SCANNER, it) },
+                                onBarcodeClick = { openMealSource(Routes.BARCODE, it) },
+                                onVoiceClick = { openMealSource(Routes.VOICE, it) },
+                                dark = dark,
+                                onToggleTheme = { lifecycleScope.launch { userPreferences.setDarkAppearance(!dark) } },
+                                savedEntries = savedEntries,
+                                manualRequested = manualRequested,
+                                onRequestsHandled = {
+                                    savedEntries = null
+                                    manualRequested = false
+                                    resultJson = null
+                                    scanDay = null
                                 },
-                                onBarcodeClick = {
-                                    FileLogger.d("Navigation", "BarcodeClick -> BARCODE")
-                                    navController.navigate(Routes.BARCODE)
-                                },
-                                onFavoritesClick = {
-                                    navController.navigate(Routes.FAVORITES)
-                                },
+                                onFavoritesClick = { openMealSource(Routes.FAVORITES, it) },
                                 onWeightClick = {
                                     navController.navigate(Routes.WEIGHT)
                                 },
@@ -178,70 +231,58 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
 
-                        composable(Routes.WEEKLY_REPORT) {
+                        subscriptionScreen(Routes.WEEKLY_REPORT, billingManager) {
                             com.kkaloai.app.ui.dashboard.WeeklyReportScreen(
                                 onBack = { navController.popBackStack() }
                             )
                         }
 
-                        composable(Routes.PLANNER) {
+                        subscriptionScreen(Routes.PLANNER, billingManager) {
                             com.kkaloai.app.ui.planner.PlannerScreen(
                                 onBack = { navController.popBackStack() }
                             )
                         }
 
-                        composable(Routes.SCANNER) {
-                            LaunchedEffect(Unit) { FileLogger.d("Navigation", "Navigated to SCANNER") }
+                        subscriptionScreen(Routes.SCANNER, billingManager) {
+                            ScannerScreen(onResultFound = ::showResult, onManual = ::manualFallback)
+                        }
 
-                            val scannerViewModel: com.kkaloai.app.ui.scanner.ScannerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-
-                            ScannerScreen(
-                                viewModel = scannerViewModel,
-                                onResultFound = { result ->
-                                    FileLogger.d("Navigation", "Scanner result -> CONFIRM")
-                                    pendingResult = result
-                                    navController.navigate(Routes.CONFIRM)
-                                }
+                        subscriptionScreen(Routes.VOICE, billingManager) {
+                            VoiceEntryScreen(
+                                onResultFound = ::showResult,
+                                onBack = { navController.popBackStack() },
+                                onManual = ::manualFallback
                             )
                         }
 
-                        composable(Routes.BARCODE) {
-                            LaunchedEffect(Unit) { FileLogger.d("Navigation", "Navigated to BARCODE") }
+                        subscriptionScreen(Routes.BARCODE, billingManager) {
                             BarcodeScannerScreen(
-                                onResultFound = { result ->
-                                    pendingResult = result
-                                    navController.navigate(Routes.CONFIRM) {
-                                        popUpTo(Routes.BARCODE) { inclusive = true }
-                                    }
-                                },
-                                onBack = { navController.popBackStack() }
+                                onResultFound = ::showResult,
+                                onBack = { navController.popBackStack() },
+                                onManual = ::manualFallback
                             )
                         }
 
-                        composable(Routes.CONFIRM) {
-                            LaunchedEffect(Unit) { FileLogger.d("Navigation", "Navigated to CONFIRM") }
-                            val result = pendingResult
-                            if (result != null) {
+                        subscriptionScreen(Routes.CONFIRM, billingManager) {
+                            val result = remember(resultJson) {
+                                resultJson?.let { runCatching { gson.fromJson(it, GeminiFoodResponse::class.java) }.getOrNull() }
+                            }
+                            if (result == null) {
+                                LaunchedEffect(Unit) { navController.popBackStack() }
+                            } else {
                                 ConfirmResultScreen(
                                     response = result,
-                                    onConfirmed = { _ ->
-                                        FileLogger.d("Navigation", "ConfirmResult -> DASHBOARD")
-                                        navController.navigate(Routes.DASHBOARD) {
-                                            popUpTo(Routes.DASHBOARD) { inclusive = true }
-                                        }
+                                    targetEpochDay = scanDay,
+                                    onSavedIds = { savedEntries = it.toIntArray() },
+                                    onConfirmed = {
+                                        navController.popBackStack(Routes.DASHBOARD, false)
                                     },
-                                    onCancel = {
-                                        FileLogger.d("Navigation", "ConfirmCancel -> back")
-                                        navController.popBackStack()
-                                    }
+                                    onCancel = { navController.popBackStack() }
                                 )
-                            } else {
-                                FileLogger.e("Navigation", "pendingResult null in CONFIRM")
-                                navController.popBackStack()
                             }
                         }
 
-                        composable(Routes.SETTINGS) {
+                        subscriptionScreen(Routes.SETTINGS, billingManager) {
                             SettingsScreen(
                                 onBack = { navController.popBackStack() },
                                 onPrivacyPolicy = { navController.navigate(Routes.PRIVACY) },
@@ -256,35 +297,40 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
 
-                        composable(Routes.FAVORITES) {
+                        subscriptionScreen(Routes.FAVORITES, billingManager) {
                             FavoritesScreen(
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                targetEpochDay = scanDay,
+                                onSavedIds = {
+                                    savedEntries = it.toIntArray()
+                                    navController.popBackStack(Routes.DASHBOARD, false)
+                                }
                             )
                         }
 
-                        composable(Routes.WEIGHT) {
+                        subscriptionScreen(Routes.WEIGHT, billingManager) {
                             WeightEntryScreen(
                                 onBack = { navController.popBackStack() }
                             )
                         }
 
-                        composable(Routes.INVITE) {
+                        subscriptionScreen(Routes.INVITE, billingManager) {
                             InviteScreen(onBack = { navController.popBackStack() })
                         }
 
-                        composable(Routes.REMINDERS) {
+                        subscriptionScreen(Routes.REMINDERS, billingManager) {
                             RemindersScreen(onBack = { navController.popBackStack() })
                         }
 
-                        composable(Routes.STATS) {
+                        subscriptionScreen(Routes.STATS, billingManager) {
                             com.kkaloai.app.ui.stats.StatsScreen(onBack = { navController.popBackStack() })
                         }
 
-                        composable(Routes.ACHIEVEMENTS) {
+                        subscriptionScreen(Routes.ACHIEVEMENTS, billingManager) {
                             com.kkaloai.app.ui.achievements.AchievementsScreen(onBack = { navController.popBackStack() })
                         }
 
-                        composable(Routes.MEAL_PLAN) {
+                        subscriptionScreen(Routes.MEAL_PLAN, billingManager) {
                             com.kkaloai.app.ui.mealplan.MealPlanScreen(onBack = { navController.popBackStack() })
                         }
                     }
@@ -296,7 +342,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         extractReferralCodeFromIntent(intent)?.let { code ->
-            lifecycleScope.launch { referralRepository.claimInvite(code) }
+            lifecycleScope.launch { runCatching { referralRepository.claimInvite(code) } }
         }
     }
 
@@ -305,5 +351,24 @@ class MainActivity : AppCompatActivity() {
         if (data.host != "kkaloai.com") return null
         val segs = data.pathSegments
         return if (segs.size >= 2 && segs[0] == "invite") segs[1] else null
+    }
+}
+
+private fun androidx.navigation.NavGraphBuilder.subscriptionScreen(
+    route: String,
+    billing: com.kkaloai.app.data.billing.BillingManager,
+    content: @androidx.compose.runtime.Composable () -> Unit
+) {
+    composable(route) {
+        val access by billing.subscriptionAccess.collectAsState()
+        when (access) {
+            SubscriptionAccessState.Verified -> content()
+            SubscriptionAccessState.NotSubscribed -> PaywallScreen(mandatory = true, onUnlocked = {})
+            SubscriptionAccessState.Checking, SubscriptionAccessState.RetryableFailure ->
+                SubscriptionRecoveryScreen(
+                    onRetry = billing::refreshEntitlements,
+                    retryable = access == SubscriptionAccessState.RetryableFailure
+                )
+        }
     }
 }

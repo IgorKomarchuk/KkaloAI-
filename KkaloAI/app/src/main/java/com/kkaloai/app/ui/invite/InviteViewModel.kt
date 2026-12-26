@@ -30,15 +30,11 @@ class InviteViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val code = referralRepository.ensureCode()
+            val code = runCatching { kotlinx.coroutines.withTimeout(10000) { referralRepository.ensureCode() } }.getOrDefault("")
+            runCatching { kotlinx.coroutines.withTimeout(10000) { referralRepository.refreshCount() } }
             val count = userPreferences.referralCount.first()
             _uiState.value = InviteUiState(code = code, count = count)
         }
 
-        viewModelScope.launch {
-            combine(userPreferences.myReferralCode, userPreferences.referralCount) { c, n ->
-                InviteUiState(code = c ?: "", count = n)
-            }.collect { _uiState.value = it }
-        }
     }
 }

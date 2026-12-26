@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portion_back">Назад</string>
+    <string name="portion_review_hint">Перевірте кожну позицію. Змініть кількість або приберіть те, чого не було у вашій страві.</string>
+    <string name="portion_food_name">Назва продукту</string>
+    <string name="portion_grams">З’їдена кількість, г</string>
+    <string name="portion_percent" formatted="false">З’їдена кількість, % початкової порції</string>
+    <string name="portion_weight_basis">Поживність перераховується від початкової ваги. Укажіть, скільки грамів ви з’їли.</string>
+    <string name="portion_unknown_weight">Надійної ваги немає. Змініть кількість цієї позиції у відсотках.</string>
+    <string name="portion_shortcut_description">%1$s від початкової порції</string>
+    <string name="portion_remove">Прибрати %1$s</string>
+    <string name="portion_invalid">Для кожної позиції вкажіть назву й коректну кількість, більшу за нуль.</string>
+    <string name="portion_empty">Позицій не залишилося. Поверніться, щоб додати або відсканувати страву.</string>
+    <string name="portion_share">Поділитися карткою</string>
+    <string name="portion_nutrients">%1$d ккал · Б %2$d г · В %3$d г · Ж %4$d г</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.kkaloai.app.data.remote
 
+import com.google.gson.annotations.SerializedName
 import retrofit2.http.GET
 import retrofit2.http.Path
 
@@ -19,6 +20,8 @@ data class Product(
 )
 
 data class Nutriments(
+    @SerializedName("energy-kcal_100g")
+    val energyKcal100g: Float?,
     val energy_100g: Float?,
     val proteins_100g: Float?,
     val carbohydrates_100g: Float?,

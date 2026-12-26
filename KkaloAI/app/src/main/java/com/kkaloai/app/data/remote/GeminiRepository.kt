@@ -4,9 +4,6 @@ import android.graphics.Bitmap
 import android.util.Base64
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
-import com.kkaloai.app.data.local.BiofeedbackDao
-import com.kkaloai.app.data.local.BiofeedbackEntry
-import com.kkaloai.app.data.local.HealthGoal
 import com.kkaloai.app.data.local.UserPreferences
 import com.kkaloai.app.data.model.GeminiFoodResponse
 import kotlinx.coroutines.Dispatchers
@@ -14,33 +11,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** A model may only attach a gram basis that is also explicitly present in the user's text. */
+internal fun explicitGrams(candidate: Float?, description: String): Float? {
+    if (candidate == null || !candidate.isFinite() || candidate <= 0f || candidate > 100_000f) return null
+    val amounts = Regex("""(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)\s*(?:grams?|g|грам(?:и|ів|а)?|г)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+    return candidate.takeIf { value -> amounts.findAll(description).any { match ->
+        match.groupValues[1].replace(',', '.').toFloatOrNull()?.let { kotlin.math.abs(it - value) < .001f } == true
+    } }
+}
 
 @Singleton
 class GeminiRepository @Inject constructor(
     private val groqApiService: GroqApiService,
     private val gson: Gson,
     private val userPreferences: UserPreferences,
-    private val biofeedbackDao: BiofeedbackDao,
     private val foodCache: FoodCacheRepository
 ) {
-    private suspend fun buildUserContext(): String {
-        val goal = userPreferences.healthGoal.first()
-        val glp1 = userPreferences.isGlp1Mode.first()
-        val hormonal = userPreferences.isHormonalMode.first()
-
-        val lines = mutableListOf<String>()
-        when (goal) {
-            HealthGoal.LOSS -> lines += "GOAL: Fat loss — conservative portion estimates, highlight protein content."
-            HealthGoal.MAINTAIN -> lines += "GOAL: Maintenance — balanced tone."
-            HealthGoal.BULK -> lines += "GOAL: Muscle gain / bulking — celebrate calorie-dense whole foods; never shame quantity."
-        }
-        if (glp1) lines += "GLP-1 MEDICATION (Ozempic/Wegovy): prioritize protein adequacy and nutrient density; note that early satiety is common so dense small portions are good."
-        if (hormonal) lines += "HORMONAL/PCOS FOCUS: pay attention to glycemic load, fat quality (omega-3 vs saturated), and insulin-balancing nutrients."
-        return lines.joinToString("\n")
-    }
+    // Medical modes, check-ins, symptoms and profile details stay on the device.
+    private fun buildUserContext(): String =
+        "Use practical meals with common ingredients. Keep suggestions varied, respectful and non-judgmental."
 
     private fun encodeImageToBase64(bitmap: Bitmap): String {
         val maxSize = 1024
@@ -59,11 +51,6 @@ class GeminiRepository @Inject constructor(
 
     suspend fun recognizeFood(bitmap: Bitmap, userHint: String? = null): Result<GeminiFoodResponse> = withContext(Dispatchers.IO) {
         try {
-            // Cache lookup — only when the user gave no override hint
-            if (userHint.isNullOrBlank()) {
-                val hash = com.kkaloai.app.util.ImageHasher.aHashHex(bitmap)
-                foodCache.lookup(hash)?.let { return@withContext Result.success(it) }
-            }
             val userContext = buildUserContext()
             val prompt = """
                 As an expert nutritionist, analyze this food image.
@@ -89,6 +76,7 @@ class GeminiRepository @Inject constructor(
                       "confidence": float (0-1),
                       "cookingMethod": "string (e.g., Deep Fried, Steamed, Pan Sautéed)",
                       "servingSize": "string",
+                      "amountGrams": null,
                       "ingredients": ["string"]
                     }
                   ],
@@ -98,37 +86,19 @@ class GeminiRepository @Inject constructor(
 
                 If you detect hidden oils or frying, ensure calories and fats reflect this.
                 If unsure, estimate based on the most likely preparation method.
+                Nutrition values describe the shown portion, not 100 g. Always return amountGrams as null:
+                a photograph does not establish the weight actually eaten. Do not invent a numeric weight.
             """.trimIndent()
 
             val base64Image = encodeImageToBase64(bitmap)
             
-            val request = GroqChatRequest(
-                model = "meta-llama/llama-4-scout-17b-16e-instruct",
-                messages = listOf(
-                    GroqMessage(
-                        role = "user",
-                        content = listOf(
-                            GroqContentPart(type = "text", text = prompt),
-                            GroqContentPart(
-                                type = "image_url",
-                                image_url = GroqImageUrl(url = "data:image/jpeg;base64,$base64Image")
-                            )
-                        )
-                    )
-                ),
-                response_format = GroqResponseFormat(type = "json_object")
-            )
+            val request = visionRequest(prompt, base64Image)
 
-            val response = withRetry { groqApiService.createChatCompletion("Bearer ${com.kkaloai.app.BuildConfig.GROQ_API_KEY}", request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val responseText = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             val parsed = parseJson(responseText, GeminiFoodResponse::class.java)
-            parsed.onSuccess { resp ->
-                if (userHint.isNullOrBlank()) {
-                    val hash = com.kkaloai.app.util.ImageHasher.aHashHex(bitmap)
-                    foodCache.save(hash, resp)
-                }
-            }
-            parsed
+
+            parsed.map { food -> food.copy(items = food.items.map { it.copy(amountGrams = null) }) }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -156,6 +126,7 @@ class GeminiRepository @Inject constructor(
                       "confidence": float (0-1),
                       "cookingMethod": "string or null",
                       "servingSize": "string",
+                      "amountGrams": null,
                       "ingredients": ["string"]
                     }
                   ],
@@ -164,18 +135,24 @@ class GeminiRepository @Inject constructor(
                 }
 
                 Use typical serving sizes if unspecified. Be realistic and conservative on calories.
+                Nutrition values must describe the stated portion. Set amountGrams only when the user explicitly
+                gave that item's weight in grams; otherwise return null. Never convert an estimated serving to grams.
             """.trimIndent()
 
             val request = GroqChatRequest(
-                model = "llama-3.3-70b-versatile",
+                model = "qwen/qwen3.6-27b",
                 messages = listOf(
                     GroqMessage(role = "user", content = prompt)
                 ),
                 response_format = GroqResponseFormat(type = "json_object")
             )
-            val response = withRetry { groqApiService.createChatCompletion("Bearer ${com.kkaloai.app.BuildConfig.GROQ_API_KEY}", request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val responseText = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
-            parseJson(responseText, GeminiFoodResponse::class.java)
+            parseJson(responseText, GeminiFoodResponse::class.java).map { food ->
+                food.copy(items = food.items.map { item ->
+                    item.copy(amountGrams = explicitGrams(item.amountGrams, spoken))
+                })
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -188,32 +165,14 @@ class GeminiRepository @Inject constructor(
                 "${it.name}: ${it.calories} kcal, P:${it.proteins}g, C:${it.carbs}g, F:${it.fats}g"
             }
 
-            val now = System.currentTimeMillis()
-            val sevenDaysAgo = Calendar.getInstance().apply {
-                timeInMillis = now
-                add(Calendar.DAY_OF_YEAR, -7)
-            }.timeInMillis
-            val biofeedback = biofeedbackDao.getBetweenSync(sevenDaysAgo, now)
-            val biofeedbackSummary = if (biofeedback.isEmpty()) {
-                "No daily check-ins recorded."
-            } else {
-                biofeedback.joinToString("\n") { bf ->
-                    val symptomsPart = if (bf.symptoms.isBlank()) "" else " symptoms: ${bf.symptoms};"
-                    "Energy:${bf.energyLevel}/5 mood:${bf.mood};$symptomsPart"
-                }
-            }
-
             val prompt = """
-                You are an elite AI Health Coach. Analyze the following meal history from the past week:
+                Analyze the following meal history from the past week and offer practical food suggestions:
                 $mealHistory
-
-                RECENT WELLNESS CHECK-INS:
-                $biofeedbackSummary
 
                 USER CONTEXT:
                 $userContext
 
-                Identify trends (e.g., "low protein for 3 days", "energy dipped on high-carb days"), praise successes,
+                Identify food and nutrient trends (e.g., "low protein for 3 days"), praise successes,
                 and provide 3 ultra-targeted recipes that fix the current nutritional gaps while respecting USER CONTEXT.
 
                 IMPORTANT: Return ONLY a raw JSON object with this structure:
@@ -233,13 +192,13 @@ class GeminiRepository @Inject constructor(
             """.trimIndent()
 
             val request = GroqChatRequest(
-                model = "llama-3.3-70b-versatile",
+                model = "qwen/qwen3.6-27b",
                 messages = listOf(
                     GroqMessage(role = "user", content = prompt)
                 ),
                 response_format = GroqResponseFormat(type = "json_object")
             )
-            val response = withRetry { groqApiService.createChatCompletion("Bearer ${com.kkaloai.app.BuildConfig.GROQ_API_KEY}", request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val responseText = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             parseJson(responseText, com.kkaloai.app.data.model.WeeklyReport::class.java)
         } catch (e: Exception) {
@@ -272,7 +231,7 @@ class GeminiRepository @Inject constructor(
                 }
             """.trimIndent()
             val request = visionRequest(prompt, encodeImageToBase64(bitmap))
-            val response = withRetry { groqApiService.createChatCompletion(authHeader(), request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val txt = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             parseJson(txt, com.kkaloai.app.data.model.RecipeScanResponse::class.java)
         } catch (e: Exception) { Result.failure(e) }
@@ -299,7 +258,7 @@ class GeminiRepository @Inject constructor(
                 }
             """.trimIndent()
             val request = visionRequest(prompt, encodeImageToBase64(bitmap))
-            val response = withRetry { groqApiService.createChatCompletion(authHeader(), request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val txt = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             parseJson(txt, com.kkaloai.app.data.model.MenuScanResponse::class.java)
         } catch (e: Exception) { Result.failure(e) }
@@ -333,7 +292,7 @@ class GeminiRepository @Inject constructor(
                 }
             """.trimIndent()
             val request = visionRequest(prompt, encodeImageToBase64(bitmap))
-            val response = withRetry { groqApiService.createChatCompletion(authHeader(), request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val txt = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             parseJson(txt, com.kkaloai.app.data.model.FridgeScanResponse::class.java)
         } catch (e: Exception) { Result.failure(e) }
@@ -346,7 +305,7 @@ class GeminiRepository @Inject constructor(
             val prompt = """
                 Build a realistic 7-day meal plan with 3-4 meals per day for the user.
                 Total daily calories should be near $calorieGoal kcal (±150 kcal).
-                Respect USER CONTEXT (goal, GLP-1, PCOS).
+                Respect the food preferences explicitly provided by the user.
 
                 USER CONTEXT:
                 $userContext
@@ -366,20 +325,19 @@ class GeminiRepository @Inject constructor(
                 }
             """.trimIndent()
             val request = GroqChatRequest(
-                model = "llama-3.3-70b-versatile",
+                model = "qwen/qwen3.6-27b",
                 messages = listOf(GroqMessage(role = "user", content = prompt)),
                 response_format = GroqResponseFormat(type = "json_object")
             )
-            val response = withRetry { groqApiService.createChatCompletion(authHeader(), request) }
+            val response = withRetry { groqApiService.createChatCompletion(request) }
             val txt = response.choices.firstOrNull()?.message?.content ?: throw IllegalStateException("Empty response")
             parseJson(txt, com.kkaloai.app.data.model.WeeklyMealPlanResponse::class.java)
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    private fun authHeader() = "Bearer ${com.kkaloai.app.BuildConfig.GROQ_API_KEY}"
 
     private fun visionRequest(prompt: String, base64: String) = GroqChatRequest(
-        model = "meta-llama/llama-4-scout-17b-16e-instruct",
+        model = "qwen/qwen3.6-27b",
         messages = listOf(
             GroqMessage(
                 role = "user",
@@ -388,8 +346,8 @@ class GeminiRepository @Inject constructor(
                     GroqContentPart(type = "image_url", image_url = GroqImageUrl(url = "data:image/jpeg;base64,$base64"))
                 )
             )
-        ),
-        response_format = GroqResponseFormat(type = "json_object")
+        )
+        // Qwen supports image input; response validation below checks the returned schema.
     )
 
     private suspend fun <T> withRetry(block: suspend () -> T): T {
@@ -429,8 +387,11 @@ class GeminiRepository @Inject constructor(
         return try {
             val parsed = gson.fromJson(jsonString, clazz)
                 ?: return Result.failure(IllegalStateException("AI response parsed to null"))
-            Result.success(parsed)
-        } catch (e: JsonSyntaxException) {
+            com.kkaloai.app.util.FoodResponseValidator.validate(parsed)
+            val normalized = if (parsed is GeminiFoodResponse) parsed.copy(totalCalories = parsed.items.sumOf { it.calories }) else parsed
+            @Suppress("UNCHECKED_CAST")
+            Result.success(normalized as T)
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }
@@ -455,13 +416,12 @@ class GeminiRepository @Inject constructor(
     suspend fun sendPlannerMessage(history: List<GroqMessage>): Result<String> = withContext(Dispatchers.IO) {
         try {
             val request = GroqChatRequest(
-                model = "llama-3.3-70b-versatile",
+                model = "qwen/qwen3.6-27b",
                 messages = history,
                 temperature = 0.7
             )
             val response = withRetry {
                 groqApiService.createChatCompletion(
-                    "Bearer ${com.kkaloai.app.BuildConfig.GROQ_API_KEY}",
                     request
                 )
             }

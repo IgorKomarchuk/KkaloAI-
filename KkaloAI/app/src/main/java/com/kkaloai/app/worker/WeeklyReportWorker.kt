@@ -25,6 +25,7 @@ import java.util.Calendar
 class WeeklyReportWorker @AssistedInject constructor(
     @Assisted private val context: Context,
     @Assisted params: WorkerParameters,
+    private val billingManager: com.kkaloai.app.data.billing.BillingManager,
     private val mealDao: MealDao,
     private val geminiRepository: GeminiRepository,
     private val userPreferences: UserPreferences,
@@ -33,6 +34,7 @@ class WeeklyReportWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         FileLogger.d("WeeklyReportWorker", "Starting weekly report generation in background")
+        if (!billingManager.hasConfirmedSubscription()) return Result.retry()
         val now = System.currentTimeMillis()
         val sevenDaysAgo = Calendar.getInstance().apply {
             timeInMillis = now

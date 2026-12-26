@@ -11,7 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.util.Calendar
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,7 +50,7 @@ class UserPreferences @Inject constructor(
     private val activityLevelKey = stringPreferencesKey("activity_level")
     private val weeklyRateKgKey = floatPreferencesKey("weekly_rate_kg")
 
-    // Reminders — one toggle per type, plus hour/minute for meal reminders
+    // Reminders - one toggle per type, plus hour/minute for meal reminders
     private val reminderBreakfastEnabledKey = booleanPreferencesKey("reminder_breakfast")
     private val reminderLunchEnabledKey = booleanPreferencesKey("reminder_lunch")
     private val reminderDinnerEnabledKey = booleanPreferencesKey("reminder_dinner")
@@ -71,6 +71,12 @@ class UserPreferences @Inject constructor(
     val currentStreak: Flow<Int> = context.dataStore.data.map { it[currentStreakKey] ?: 0 }
     val waterGoalMl: Flow<Int> = context.dataStore.data.map { it[waterGoalKey] ?: DEFAULT_WATER_GOAL_ML }
     val useImperial: Flow<Boolean> = context.dataStore.data.map { it[useImperialKey] ?: false }
+    private val appearanceKey = booleanPreferencesKey("dark_appearance")
+    val darkAppearance: Flow<Boolean?> = context.dataStore.data.map { it[appearanceKey] }
+
+    suspend fun setDarkAppearance(dark: Boolean?) = context.dataStore.edit {
+        if (dark == null) it.remove(appearanceKey) else it[appearanceKey] = dark
+    }
     val isHormonalMode: Flow<Boolean> = context.dataStore.data.map { it[isHormonalModeKey] ?: false }
     val onboardingComplete: Flow<Boolean> = context.dataStore.data.map { it[onboardingCompleteKey] ?: false }
     val latestWeeklyReportJson: Flow<String?> = context.dataStore.data.map { it[latestWeeklyReportKey] }
@@ -152,15 +158,24 @@ class UserPreferences @Inject constructor(
 
     suspend fun setReferralCode(code: String) = context.dataStore.edit { it[myReferralCodeKey] = code }
     suspend fun setReferredBy(code: String) = context.dataStore.edit { it[referredByKey] = code }
+    suspend fun setReferralCount(count: Int) = context.dataStore.edit { it[referralCountKey] = count.coerceAtLeast(0) }
+
     suspend fun incrementReferralCount() = context.dataStore.edit {
         it[referralCountKey] = (it[referralCountKey] ?: 0) + 1
     }
 
     suspend fun updateStreak() {
         context.dataStore.edit { prefs ->
-            val now = Calendar.getInstance()
-            val today = now.get(Calendar.DAY_OF_YEAR).toLong()
-            val lastDay = prefs[lastLoggedDayKey] ?: 0L
+            val todayDate = LocalDate.now()
+            val today = todayDate.toEpochDay()
+            val storedLastDay = prefs[lastLoggedDayKey] ?: 0L
+            val lastDay = if (storedLastDay in 1L..366L) {
+                val dayOfYear = storedLastDay.coerceAtMost(todayDate.lengthOfYear().toLong()).toInt()
+                val candidate = todayDate.withDayOfYear(dayOfYear)
+                if (candidate.isAfter(todayDate)) candidate.minusYears(1).toEpochDay() else candidate.toEpochDay()
+            } else {
+                storedLastDay
+            }
             if (today == lastDay) return@edit
             val currentStreak = prefs[currentStreakKey] ?: 0
             if (today == lastDay + 1) prefs[currentStreakKey] = currentStreak + 1
@@ -168,7 +183,6 @@ class UserPreferences @Inject constructor(
             prefs[lastLoggedDayKey] = today
         }
     }
-
     companion object {
         const val DEFAULT_CALORIE_GOAL = 2000
         const val DEFAULT_WATER_GOAL_ML = 2000

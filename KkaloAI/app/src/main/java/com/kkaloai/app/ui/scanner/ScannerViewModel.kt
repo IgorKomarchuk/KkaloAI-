@@ -13,6 +13,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import javax.inject.Inject
 
 enum class ScannerMode { FOOD, RECIPE, MENU, FRIDGE }
@@ -45,31 +47,36 @@ class ScannerViewModel @Inject constructor(
 
     private var lastImage: Bitmap? = null
     private var lastVoiceText: String? = null
+    private var analysisJob: Job? = null
 
-    fun setMode(m: ScannerMode) { _mode.value = m }
+    fun setMode(m: ScannerMode) { if (_uiState.value !is ScannerUiState.Loading) _mode.value = m }
 
     fun updateUserHint(hint: String?) {
         _userHint.value = hint
     }
 
     fun onImageCaptured(bitmap: Bitmap) {
-        FileLogger.d("ScannerViewModel", "onImageCaptured mode=${_mode.value} hint=${_userHint.value}")
+        if (_uiState.value is ScannerUiState.Loading) return
         lastImage = bitmap
         lastVoiceText = null
-        viewModelScope.launch {
-            _uiState.value = ScannerUiState.Loading
-            val outcome = when (_mode.value) {
-                ScannerMode.FOOD -> geminiRepository.recognizeFood(bitmap, _userHint.value).map { it as Any }
+        val requestedMode = _mode.value
+        val hint = _userHint.value
+        val scanStartMs = System.currentTimeMillis()
+        _uiState.value = ScannerUiState.Loading
+        analysisJob = viewModelScope.launch {
+            val outcome = when (requestedMode) {
+                ScannerMode.FOOD -> geminiRepository.recognizeFood(bitmap, hint).map { it as Any }
                 ScannerMode.RECIPE -> geminiRepository.recognizeRecipe(bitmap).map { it as Any }
                 ScannerMode.MENU -> geminiRepository.recognizeMenu(bitmap).map { it as Any }
                 ScannerMode.FRIDGE -> geminiRepository.suggestFromFridge(bitmap).map { it as Any }
             }
+            val durationMs = System.currentTimeMillis() - scanStartMs
+            ensureActive()
+            val scannerType = requestedMode.name.lowercase()
             outcome.onSuccess { response ->
+                analyticsManager.logScannerUsed(scannerType, durationMs)
                 _uiState.value = when (response) {
                     is GeminiFoodResponse -> {
-                        response.items.firstOrNull()?.let { item ->
-                            analyticsManager.logFoodRecognized(item.name, item.calories, item.proteins, item.carbs, item.fats)
-                        }
                         ScannerUiState.Success(response)
                     }
                     is com.kkaloai.app.data.model.RecipeScanResponse -> ScannerUiState.RecipeSuccess(response)
@@ -78,37 +85,34 @@ class ScannerViewModel @Inject constructor(
                     else -> ScannerUiState.Error(ScannerError.Unknown)
                 }
             }.onFailure { error ->
-                FileLogger.e("ScannerViewModel", "Scan FAILURE: ${error.message}", error)
+                val httpCode = (error as? retrofit2.HttpException)?.code()
+                FileLogger.e("ScannerViewModel", "Scan failed; httpCode=$httpCode")
                 val mapped = ScannerError.fromException(error)
                 _uiState.value = ScannerUiState.Error(mapped)
-                analyticsManager.logScannerError("scan_failure_${_mode.value}", mapped::class.simpleName ?: "Unknown")
+                analyticsManager.logScannerError(
+                    errorType = mapped::class.simpleName ?: "Unknown",
+                    message = mapped::class.simpleName ?: "Unknown",
+                    errorSource = "scan_$scannerType"
+                )
             }
         }
     }
 
     fun onVoiceInput(spokenText: String) {
-        if (spokenText.isBlank()) return
-        FileLogger.d("ScannerViewModel", "onVoiceInput: $spokenText")
-        lastVoiceText = spokenText
+        if (spokenText.isBlank() || spokenText.length > 4_000 || _uiState.value is ScannerUiState.Loading) return
+        val description = spokenText.trim()
+        lastVoiceText = description
         lastImage = null
         achievementEngine.onVoiceScan()
-        viewModelScope.launch {
-            _uiState.value = ScannerUiState.Loading
-            val result = geminiRepository.recognizeFoodFromText(spokenText)
+        _uiState.value = ScannerUiState.Loading
+        analysisJob = viewModelScope.launch {
+            val result = geminiRepository.recognizeFoodFromText(description)
+            ensureActive()
             result.onSuccess { response ->
                 _uiState.value = ScannerUiState.Success(response)
-                response.items.firstOrNull()?.let { item ->
-                    analyticsManager.logFoodRecognized(
-                        foodName = item.name,
-                        calories = item.calories,
-                        proteins = item.proteins,
-                        carbs = item.carbs,
-                        fats = item.fats
-                    )
-                }
             }.onFailure { error ->
-                FileLogger.e("ScannerViewModel", "Voice parse FAILURE: ${error.message}", error)
                 val mapped = ScannerError.fromException(error)
+                FileLogger.e("ScannerViewModel", "Voice analysis failed; category=${mapped::class.simpleName}")
                 _uiState.value = ScannerUiState.Error(mapped)
                 analyticsManager.logScannerError("voice_parse_failure", mapped::class.simpleName ?: "Unknown")
             }
@@ -122,6 +126,14 @@ class ScannerViewModel @Inject constructor(
     }
 
     fun resetState() {
+        analysisJob?.cancel()
         _uiState.value = ScannerUiState.Idle
+    }
+
+    fun clearInput() {
+        resetState()
+        lastVoiceText = null
+        lastImage = null
+        _userHint.value = null
     }
 }

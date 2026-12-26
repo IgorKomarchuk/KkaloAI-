@@ -11,8 +11,7 @@ object ReminderScheduler {
 
     fun scheduleDaily(context: Context, type: ReminderType, hour: Int, minute: Int = 0) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pendingIntent(context, type)
-        cancel(context, type)
+        val pi = pendingIntent(context, type, hour, minute)
 
         val triggerAt = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
@@ -34,7 +33,6 @@ object ReminderScheduler {
         // For water: schedule next tick every 2 hours between startHour and endHour
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = pendingIntent(context, type)
-        cancel(context, type)
 
         val cal = Calendar.getInstance()
         val currentHour = cal.get(Calendar.HOUR_OF_DAY)
@@ -58,13 +56,13 @@ object ReminderScheduler {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
     }
 
-    fun rescheduleNext(context: Context, type: ReminderType) {
+    fun rescheduleNext(context: Context, type: ReminderType, hour: Int = type.defaultHour, minute: Int = type.defaultMinute) {
         // After the reminder fires, schedule the next occurrence (daily reminders fire once).
         // For water, call scheduleRepeatingHourly; for dailies, advance by one day.
         if (type.isRepeatingHourly) {
             scheduleRepeatingHourly(context, type)
         } else {
-            scheduleDaily(context, type, type.defaultHour, type.defaultMinute)
+            scheduleDaily(context, type, hour, minute)
         }
     }
 
@@ -73,10 +71,12 @@ object ReminderScheduler {
         am.cancel(pendingIntent(context, type))
     }
 
-    private fun pendingIntent(context: Context, type: ReminderType): PendingIntent {
+    private fun pendingIntent(context: Context, type: ReminderType, hour: Int = type.defaultHour, minute: Int = type.defaultMinute): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = "com.kkaloai.app.REMINDER_${type.name}"
             putExtra(ReminderReceiver.EXTRA_TYPE, type.name)
+            putExtra("scheduled_hour", hour)
+            putExtra("scheduled_minute", minute)
         }
         return PendingIntent.getBroadcast(
             context,

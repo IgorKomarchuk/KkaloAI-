@@ -1,6 +1,8 @@
 package com.kkaloai.app.ui.scanner
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,15 +21,18 @@ import com.kkaloai.app.data.model.GeminiFoodResponse
 fun BarcodeScannerScreen(
     onResultFound: (GeminiFoodResponse) -> Unit,
     onBack: () -> Unit,
-    viewModel: BarcodeScannerViewModel = hiltViewModel()
+    viewModel: BarcodeScannerViewModel = hiltViewModel(),
+    onManual: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scanState by viewModel.scanState.collectAsState()
-    var launched by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    var scanFailure by remember { mutableStateOf(false) }
+    var scanInFlight by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (!launched) {
-            launched = true
+    LaunchedEffect(attempt) {
+            scanFailure = false
+            scanInFlight = true
             val options = GmsBarcodeScannerOptions.Builder()
                 .setBarcodeFormats(
                     Barcode.FORMAT_EAN_13,
@@ -36,14 +41,15 @@ fun BarcodeScannerScreen(
                     Barcode.FORMAT_UPC_E
                 )
                 .build()
-            GmsBarcodeScanning.getClient(context, options).startScan()
+            try { GmsBarcodeScanning.getClient(context, options).startScan()
                 .addOnSuccessListener { barcode ->
+                    scanInFlight = false
                     val raw = barcode.rawValue
-                    if (raw.isNullOrBlank()) onBack() else viewModel.onBarcodeScanned(raw)
+                    if (raw.isNullOrBlank()) scanFailure = true else viewModel.onBarcodeScanned(raw)
                 }
-                .addOnFailureListener { onBack() }
-                .addOnCanceledListener { onBack() }
-        }
+                .addOnFailureListener { scanInFlight = false; scanFailure = true }
+                .addOnCanceledListener { scanInFlight = false; onBack() }
+            } catch (_: Exception) { scanInFlight = false; scanFailure = true }
     }
 
     LaunchedEffect(scanState) {
@@ -55,7 +61,13 @@ fun BarcodeScannerScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when (val s = scanState) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.scanner_barcode_note), style = MaterialTheme.typography.bodySmall)
+        if (scanFailure) {
+            Text(stringResource(R.string.ux_barcode_error), color = MaterialTheme.colorScheme.error)
+            Button(onClick = { attempt++ }) { Text(stringResource(R.string.err_retry)) }
+        } else when (val s = scanState) {
             is ScannerUiState.Loading -> CircularProgressIndicator()
             is ScannerUiState.Error -> {
                 Column(
@@ -78,7 +90,14 @@ fun BarcodeScannerScreen(
                     }
                 }
             }
-            else -> CircularProgressIndicator()
+            else -> {
+                Text(stringResource(R.string.scanner_barcode_scanning))
+                if (scanInFlight) CircularProgressIndicator()
+                else Button(onClick = { attempt++ }) { Text(stringResource(R.string.err_retry)) }
+            }
+        }
+        OutlinedButton(onClick = onManual, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ux_manual)) }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.common_back)) }
         }
     }
 }

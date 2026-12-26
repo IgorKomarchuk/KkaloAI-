@@ -102,9 +102,7 @@ class PlannerViewModel @Inject constructor(
                                 timestamp = ts,
                                 isPlanned = true
                             )
-                            mealDao.insertMeal(entry)
-                            // Best-effort id read for the alarm — Room autogen on REPLACE keeps timestamp unique here
-                            val rowId = (ts / 1000).toInt()
+                            val rowId = mealDao.insertMeal(entry).toInt()
                             com.kkaloai.app.notif.PlannedMealNotifier.schedule(
                                 context = context,
                                 mealId = rowId,

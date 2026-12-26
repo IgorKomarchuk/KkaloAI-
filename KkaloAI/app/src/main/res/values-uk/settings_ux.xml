@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_settings_daily">Щоденний ритм</string>
+    <string name="ux_settings_optional">Необов’язкові налаштування</string>
+    <string name="ux_settings_appearance_language">Вигляд і мова</string>
+    <string name="ux_settings_help">Допомога та інформація</string>
+    <string name="ux_settings_goal_range">Вкажіть ціле число від %1$d до %2$d ккал.</string>
+    <string name="ux_settings_goal_value">%1$d ккал</string>
+    <string name="ux_settings_cancel">Скасувати</string>
+    <string name="ux_settings_glp1">Поля самопочуття для GLP-1</string>
+    <string name="ux_settings_hormonal">Контекст ПКОС / гормонального здоров’я</string>
+    <string name="ux_settings_hormonal_note">Виділяти підсумки вуглеводів і жирів у щоденнику. Це локальне налаштування відображення, а не медична порада.</string>
+    <string name="ux_settings_health_context_note">Показує необов’язкові поля симптомів у локальному записі самопочуття. Цей параметр не додається до запитів ШІ. Медичних порад не надає.</string>
+    <string name="ux_settings_health_title">Health Connect</string>
+    <string name="ux_settings_health_intro">За бажанням підключіть дані про харчування, воду, вагу й активність. Дозволи обираєте ви.</string>
+    <string name="ux_settings_health_unavailable">Health Connect недоступний на цьому пристрої. Щоденником харчування можна користуватися далі.</string>
+    <string name="ux_settings_health_connected">Запитані дозволи надано.</string>
+    <string name="ux_settings_health_connect">Обрати дозволи</string>
+    <string name="ux_settings_health_open">Відкрити Health Connect</string>
+    <string name="ux_settings_health_failed">Не вдалося перевірити дозволи Health Connect.</string>
+    <string name="ux_settings_health_retry">Перевірити ще раз</string>
+    <string name="ux_settings_health_open_failed">Не вдалося відкрити Health Connect. Перевірте, чи доступний він на цьому пристрої.</string>
+    <string name="ux_settings_appearance">Тема</string>
+    <string name="ux_settings_system">Як у системі</string>
+    <string name="ux_settings_light">Світла</string>
+    <string name="ux_settings_dark">Темна</string>
+    <string name="ux_settings_support">Зв’язатися з підтримкою</string>
+    <string name="ux_settings_support_fallback">Поштовий застосунок недоступний. Напишіть у підтримку: isktrend@gmail.com.</string>
+    <string name="ux_settings_save_failed">Не вдалося зберегти налаштування. Спробуйте ще раз.</string>
+</resources>

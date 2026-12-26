@@ -24,6 +24,8 @@ class PlannedMealReceiver : BroadcastReceiver() {
     @Inject
     lateinit var mealDao: MealDao
 
+    @Inject lateinit var billingManager: com.kkaloai.app.data.billing.BillingManager
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -32,9 +34,13 @@ class PlannedMealReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             ACTION_CONFIRM_ATE -> {
+                if (!billingManager.hasConfirmedSubscription()) {
+                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return
+                }
                 val pending = goAsync()
                 scope.launch {
-                    runCatching { mealDao.markPlannedEaten(mealId, System.currentTimeMillis()) }
+                    runCatching { mealDao.markPlannedEaten(mealId, System.currentTimeMillis()); com.kkaloai.app.worker.MealSyncWorker.enqueue(context) }
                     cancelNotif(context, mealId)
                     pending.finish()
                 }
@@ -42,7 +48,14 @@ class PlannedMealReceiver : BroadcastReceiver() {
             ACTION_DISMISS -> {
                 cancelNotif(context, mealId)
             }
-            else -> showAskNotification(context, mealId, mealName)
+            else -> {
+                val pending = goAsync()
+                scope.launch {
+                    try {
+                        if (mealDao.getById(mealId)?.isPlanned == true) showAskNotification(context, mealId, mealName)
+                    } finally { pending.finish() }
+                }
+            }
         }
     }
 
@@ -87,7 +100,9 @@ class PlannedMealReceiver : BroadcastReceiver() {
             .addAction(0, context.getString(R.string.pm_action_no), dismissPi)
             .build()
 
-        nm.notify(NOTIF_ID_BASE + mealId, notif)
+        if (android.os.Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            nm.notify(NOTIF_ID_BASE + mealId, notif)
+        }
     }
 
     private fun cancelNotif(context: Context, mealId: Int) {

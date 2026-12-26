@@ -15,5 +15,6 @@ data class MealEntry(
     val timestamp: Long = System.currentTimeMillis(),
     val imageUrl: String? = null,
     val isFavorite: Boolean = false,
-    val isPlanned: Boolean = false
+    val isPlanned: Boolean = false,
+    val amountGrams: Float? = null
 )

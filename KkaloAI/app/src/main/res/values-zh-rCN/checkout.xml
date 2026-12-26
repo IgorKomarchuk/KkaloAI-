@@ -1,0 +1,11 @@
+<resources>
+    <string name="pw_meal_title">记录自己的餐食</string>
+    <string name="pw_meal_body">拍照或用语音描述餐食，估算热量和营养素。保存前可调整份量。</string>
+    <string name="pw_annual_comparison">比按月支付 12 次节省 %1$d%%</string>
+    <string name="pw_subscribe_price">订阅 · %1$s</string>
+    <string name="demo_question">你吃了多少？</string>
+    <string name="demo_action">选择半份，看看热量和营养素如何变化。</string>
+    <string name="demo_half">半份</string>
+    <string name="demo_full">一份</string>
+    <string name="demo_double">双份</string>
+</resources>

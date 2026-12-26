@@ -1,8 +1,17 @@
 package com.kkaloai.app.ui.dashboard
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalContext
@@ -25,199 +34,273 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kkaloai.app.data.local.MealEntry
 import com.kkaloai.app.util.MassFormatter
-import kotlin.math.roundToInt
+
+private enum class HomeTab(val title: Int, val icon: ImageVector) {
+    TODAY(R.string.ux_today, Icons.Default.Home),
+    DIARY(R.string.ux_diary, Icons.AutoMirrored.Filled.MenuBook),
+    PROGRESS(R.string.stats_title, Icons.Default.BarChart)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
-    viewModel: DashboardViewModel = hiltViewModel(),
-    onSnapClick: () -> Unit,
+    onSnapClick: (Long?) -> Unit,
+    onVoiceClick: (Long?) -> Unit,
+    onBarcodeClick: (Long?) -> Unit,
     onSettingsClick: () -> Unit,
-    onBarcodeClick: () -> Unit = {},
-    onFavoritesClick: () -> Unit = {},
-    onWeightClick: () -> Unit = {},
-    onWeeklyReportClick: () -> Unit = {},
-    onPlannerClick: () -> Unit = {},
-    onStatsClick: () -> Unit = {},
-    onAchievementsClick: () -> Unit = {},
-    onMealPlanClick: () -> Unit = {}
+    onFavoritesClick: (Long?) -> Unit,
+    onWeightClick: () -> Unit,
+    onWeeklyReportClick: () -> Unit,
+    onPlannerClick: () -> Unit,
+    onStatsClick: () -> Unit,
+    onAchievementsClick: () -> Unit,
+    onMealPlanClick: () -> Unit,
+    dark: Boolean,
+    onToggleTheme: () -> Unit,
+    savedEntries: IntArray?,
+    manualRequested: Boolean,
+    onRequestsHandled: () -> Unit,
+    viewModel: DashboardViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val ctx = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val unlockedTpl = stringResource(R.string.ach_unlocked_toast)
-
-    LaunchedEffect(Unit) {
-        viewModel.achievementUnlocks.collect { def ->
-            val title = ctx.getString(def.titleRes)
-            snackbarHostState.showSnackbar("${def.emoji} ${unlockedTpl.format(title)}")
+    val state by viewModel.uiState.collectAsState()
+    val recent by viewModel.recentMeals.collectAsState()
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    var tab by rememberSaveable { mutableStateOf(HomeTab.TODAY) }
+    var addOpen by rememberSaveable { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var copying by rememberSaveable { mutableStateOf(false) }
+    val editing = (if (copying) recent else state.meals).firstOrNull { it.id == editingId }
+    var showManual by rememberSaveable { mutableStateOf(false) }
+    val selectedDay = state.date.takeUnless { it == state.today }?.toEpochDay()
+    fun switchTo(next: HomeTab) {
+        if (next == HomeTab.TODAY ||
+            next == HomeTab.PROGRESS && state.date.isBefore(state.today.minusDays(6))) {
+            viewModel.selectDate(LocalDate.now())
         }
+        tab = next
+        scope.launch { list.scrollToItem(0) }
+    }
+    BackHandler(tab != HomeTab.TODAY && !addOpen && !showManual && editing == null) {
+        switchTo(HomeTab.TODAY)
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("KkaloAI", fontWeight = FontWeight.Bold)
-                        if (uiState.currentStreak > 0) {
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Surface(
-                                color = Color(0xFFFF5722),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.clickable {
-                                    com.kkaloai.app.util.SharingUtils.shareStreakCard(ctx, uiState.currentStreak)
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.Whatshot, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("${uiState.currentStreak}", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onPlannerClick) {
-                        Icon(Icons.Default.ChatBubble, contentDescription = stringResource(R.string.dash_planner_cd), tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onStatsClick) {
-                        Icon(Icons.Default.BarChart, contentDescription = stringResource(R.string.dash_stats_cd))
-                    }
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.dash_settings_cd))
-                    }
-                    var showOverflowMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.dash_more_cd))
-                        }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.dash_achievements_cd)) },
-                                leadingIcon = { Icon(Icons.Default.EmojiEvents, contentDescription = null) },
-                                onClick = { showOverflowMenu = false; onAchievementsClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.dash_mealplan_cd)) },
-                                leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
-                                onClick = { showOverflowMenu = false; onMealPlanClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.dash_favorites_cd)) },
-                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
-                                onClick = { showOverflowMenu = false; onFavoritesClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.dash_refresh_cd)) },
-                                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                                onClick = { showOverflowMenu = false; viewModel.refreshBiofeedback() }
-                            )
-                        }
-                    }
-                }
+    LaunchedEffect(savedEntries, manualRequested) {
+        if (savedEntries != null) {
+            viewModel.offerUndoForSaved(savedEntries.toList())
+            list.scrollToItem(0)
+        }
+        if (manualRequested) showManual = true
+        if (savedEntries != null || manualRequested) onRequestsHandled()
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.notices.collectLatest { notice ->
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = context.getString(notice.label),
+                actionLabel = notice.undo?.let { context.getString(R.string.ux_undo) },
+                duration = SnackbarDuration.Long
             )
-        },
-        floatingActionButton = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallFloatingActionButton(
-                    onClick = onBarcodeClick,
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = Color.White
+            if (result == SnackbarResult.ActionPerformed) viewModel.undo(notice)
+        }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.achievementUnlocks.collect { definition ->
+            snackbar.showSnackbar(context.getString(R.string.ach_unlocked_toast, definition.emoji + " " + context.getString(definition.titleRes)))
+        }
+    }
+    fun repeat(meal: MealEntry) {
+        addOpen = false
+        viewModel.saveEntry(meal, editing = false, targetEpochDay = selectedDay)
+    }
+
+    if (addOpen) {
+        AddFoodSheet(
+            recent = recent,
+            onDismiss = { addOpen = false },
+            onPhoto = { addOpen = false; onSnapClick(selectedDay) },
+            onVoice = { addOpen = false; onVoiceClick(selectedDay) },
+            onBarcode = { addOpen = false; onBarcodeClick(selectedDay) },
+            onManual = { addOpen = false; showManual = true },
+            onRepeat = ::repeat,
+            onCustomize = { addOpen = false; copying = true; editingId = it.id },
+            onFavorites = { addOpen = false; onFavoritesClick(selectedDay) }
+        )
+    }
+    if (showManual || editing != null) {
+        val original = editing
+        fun dismissEditor() {
+            showManual = false
+            editingId = null
+            copying = false
+        }
+        DiaryEditor(
+            original = original, copyAsNew = copying,
+            onDismiss = ::dismissEditor,
+            onSave = { entry ->
+                viewModel.saveEntry(entry, original != null && !copying, selectedDay)
+                dismissEditor()
+            },
+            onDelete = {
+                if (original != null) viewModel.deleteEntry(original)
+                dismissEditor()
+            }
+        )
+    }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Column(Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+                Button(
+                    onClick = { addOpen = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp).heightIn(min = 54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB6F57E), contentColor = Color(0xFF153828))
                 ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = stringResource(R.string.dash_scan_barcode_cd))
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    val label = if (selectedDay == null) stringResource(R.string.ux_add)
+                        else stringResource(R.string.ux_add_day, state.date.format(DateTimeFormatter.ofPattern("d MMM", locale)))
+                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
-                FloatingActionButton(
-                    onClick = onSnapClick,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    windowInsets = WindowInsets(0, 0, 0, 0), tonalElevation = 0.dp
                 ) {
-                    Icon(Icons.Default.AddAPhoto, contentDescription = stringResource(R.string.dash_snap_food_cd))
+                    HomeTab.entries.forEach { destination ->
+                        NavigationBarItem(
+                            selected = tab == destination,
+                            onClick = { switchTo(destination) },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(stringResource(destination.title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
                 }
             }
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            state = list,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                if (uiState.isGlp1Mode) {
-                    Glp1CompanionCard()
-                } else {
-                    WeeklyReportBanner(onClick = onWeeklyReportClick)
-                }
-            }
-            
-            item { CalorieProgressCard(consumed = uiState.totalCalories, goal = uiState.calorieGoal) }
-
-            item {
-                val pct = if (uiState.calorieGoal > 0)
-                    ((uiState.totalCalories * 100) / uiState.calorieGoal) else 0
-                DailyMissionCard(progressPct = pct)
-            }
-
-            item {
-                DailyCheckinCard(
-                    existing = uiState.todayBiofeedback,
-                    isGlp1Mode = uiState.isGlp1Mode,
-                    onSave = { energy, mood, symptoms ->
-                        viewModel.saveDailyCheckin(energy, mood, symptoms)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(tab.title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                        val date = state.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", locale))
+                        Text(date.replaceFirstChar { it.titlecase(locale) }, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
                     }
-                )
-            }
-
-            item { BiofeedbackRow(uiState, onWeightClick = onWeightClick) }
-
-            item { MacroSummaryRow(uiState) }
-
-            item {
-                WaterTrackerCard(
-                    consumedMl = uiState.waterMl,
-                    goalMl = uiState.waterGoalMl,
-                    onAdd = { viewModel.addWater(it) }
-                )
-            }
-
-            if (uiState.plannedMeals.isNotEmpty()) {
-                item {
-                    Text(stringResource(R.string.dash_planned_today), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onToggleTheme) {
+                        Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, stringResource(R.string.ux_toggle_theme))
+                    }
+                    IconButton(onClick = onSettingsClick) {
+                        Icon(Icons.Default.Tune, stringResource(R.string.settings))
+                    }
+                    Box {
+                        IconButton(onClick = { showMore = true }) {
+                            Icon(Icons.Default.MoreVert, stringResource(R.string.dash_more_cd))
+                        }
+                        DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                            val options = listOf(
+                                R.string.dash_favorites_cd to { onFavoritesClick(selectedDay) },
+                                R.string.dash_planner_cd to onPlannerClick,
+                                R.string.dash_mealplan_cd to onMealPlanClick,
+                                R.string.dash_achievements_cd to onAchievementsClick,
+                                R.string.ux_report to onWeeklyReportClick,
+                                R.string.dash_refresh_cd to viewModel::refreshBiofeedback
+                            )
+                            options.forEach { (label, action) ->
+                                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { showMore = false; action() })
+                            }
+                        }
+                    }
                 }
-                items(uiState.plannedMeals) { meal ->
-                    PlannedMealItem(
-                        meal = meal,
-                        useImperial = uiState.useImperial,
-                        onEaten = { viewModel.markPlannedEaten(meal.id) }
-                    )
-                }
             }
-
-            item { Text(stringResource(R.string.todays_meals), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-
-            if (uiState.meals.isEmpty()) {
+            if (tab == HomeTab.DIARY) {
+                item { DiaryDatePicker(state.date, state.today, viewModel::selectDate) }
+            }
+            if (tab == HomeTab.PROGRESS) {
+                item { WeekSummary(state, viewModel::selectDate) }
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.no_meals_yet), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { switchTo(HomeTab.DIARY) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.ux_to_entries))
+                    }
+                }
+                item { WeeklyReportBanner(onWeeklyReportClick) }
+                item { OutlinedButton(onClick = onStatsClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.ux_details))
+                } }
+                item { OutlinedButton(onClick = onAchievementsClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.dash_achievements_cd))
+                } }
+                if (state.currentStreak > 0) item {
+                    TextButton(onClick = { com.kkaloai.app.util.SharingUtils.shareStreakCard(context, state.currentStreak) }) {
+                        Icon(Icons.Default.LocalFireDepartment, null)
+                        Text(stringResource(R.string.ux_share_run) + " · " + state.currentStreak)
                     }
                 }
             } else {
-                items(uiState.meals) { meal ->
-                    MealHistoryItem(
-                        meal = meal,
-                        useImperial = uiState.useImperial,
-                        onToggleFavorite = { viewModel.toggleFavorite(meal.id, !meal.isFavorite) }
-                    )
+                item { DayBalanceCard(state) }
+                if (state.showCarbFocus) item {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(16.dp)) {
+                        val fat = MassFormatter.formatGrams(state.totalFats, state.useImperial)
+                        val carbs = MassFormatter.formatGrams(state.totalCarbs, state.useImperial)
+                        Text(stringResource(R.string.dash_macro_carbs) + " " + carbs + "  ·  " +
+                            stringResource(R.string.dash_macro_fats) + " " + fat,
+                            modifier = Modifier.fillMaxWidth().padding(14.dp), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.ux_my_meals), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { if (tab == HomeTab.TODAY) switchTo(HomeTab.DIARY) else onFavoritesClick(selectedDay) }) {
+                            Text(stringResource(if (tab == HomeTab.TODAY) R.string.ux_diary else R.string.dash_favorites_cd))
+                            Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp))
+                        }
+                    }
+                }
+                if (state.meals.isEmpty()) {
+                    item { Text(stringResource(R.string.ux_no_meals), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                } else {
+                    items(state.meals, key = { "meal-" + it.id }) { meal ->
+                        DiaryRow(
+                            meal = meal,
+                            onTap = { copying = false; editingId = meal.id },
+                            onRepeat = { repeat(meal) },
+                            onFavorite = { viewModel.toggleFavorite(meal.id, !meal.isFavorite) }
+                        )
+                    }
+                }
+                item { WaterStrip(state.waterMl, state.waterGoalMl) { viewModel.addWater(it, selectedDay) } }
+                if (tab == HomeTab.TODAY && state.date == state.today) {
+                    if (state.plannedMeals.isNotEmpty()) {
+                        item { Text(stringResource(R.string.dash_planned_today), style = MaterialTheme.typography.titleLarge) }
+                        items(state.plannedMeals, key = { "planned-" + it.id }) { meal ->
+                            PlannedMealItem(meal, state.useImperial) { viewModel.markPlannedEaten(meal.id) }
+                        }
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onPlannerClick, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.dash_planner_cd)) }
+                            OutlinedButton(onClick = onMealPlanClick, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.dash_mealplan_cd)) }
+                        }
+                    }
+                    item { BiofeedbackRow(state, onWeightClick) }
+                    if (state.isGlp1Mode) item { Glp1CompanionCard() }
+                    item { DailyCheckinCard(state.todayBiofeedback, state.isGlp1Mode, viewModel::saveDailyCheckin) }
+                    item {
+                        val pct = if (state.calorieGoal > 0) ((state.totalCalories.toLong() * 100) / state.calorieGoal).toInt() else 0
+                        DailyMissionCard(progressPct = pct)
+                    }
                 }
             }
         }
@@ -235,7 +318,10 @@ fun BiofeedbackRow(state: DashboardState, onWeightClick: () -> Unit = {}) {
     ) {
         BioCard(stringResource(R.string.steps), "${state.steps}", Icons.AutoMirrored.Filled.DirectionsWalk, Modifier.weight(1f))
         BioCard(stringResource(R.string.burned), "${state.burnedCalories} kcal", Icons.Default.LocalFireDepartment, Modifier.weight(1f))
-        val weightText = state.currentWeightKg?.let { "%.1f kg".format(it) } ?: "—"
+        val weightText = state.currentWeightKg?.let {
+            if (state.useImperial) stringResource(R.string.ux_weight_lb, it * 2.2046226f)
+            else stringResource(R.string.ux_weight_kg, it)
+        } ?: "—"
         BioCard(
             stringResource(R.string.weight),
             weightText,
@@ -294,7 +380,10 @@ fun PlannedMealItem(
                 val c = MassFormatter.formatGrams(meal.carbs, useImperial)
                 val f = MassFormatter.formatGrams(meal.fats, useImperial)
                 Text(
-                    "${meal.calories} kcal • P: $p • C: $c • F: $f",
+                    stringResource(R.string.ux_energy, meal.calories) + " · " +
+                        stringResource(R.string.dash_macro_protein) + " $p · " +
+                        stringResource(R.string.dash_macro_carbs) + " $c · " +
+                        stringResource(R.string.dash_macro_fats) + " $f",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -303,119 +392,6 @@ fun PlannedMealItem(
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(stringResource(R.string.dash_ate_it))
-            }
-        }
-    }
-}
-
-@Composable
-fun CalorieProgressCard(consumed: Int, goal: Int) {
-    val progress = if (goal > 0) consumed.toFloat() / goal else 0f
-    val animatedProgress by animateFloatAsState(targetValue = progress.coerceAtMost(1f))
-    val remaining = (goal - consumed).coerceAtLeast(0)
-
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-        Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth(0.45f).aspectRatio(1f),
-                    strokeWidth = 12.dp,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$remaining", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
-                    Text(stringResource(R.string.remaining), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text(stringResource(R.string.consumed), style = MaterialTheme.typography.labelSmall); Text("$consumed kcal", fontWeight = FontWeight.Bold) }
-                Column(horizontalAlignment = Alignment.End) { Text(stringResource(R.string.daily_goal), style = MaterialTheme.typography.labelSmall); Text("$goal kcal", fontWeight = FontWeight.Bold) }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun MacroSummaryRow(state: DashboardState) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        maxItemsInEachRow = 3
-    ) {
-        MacroCard(stringResource(R.string.dash_macro_protein), state.totalProtein, state.proteinGoalG.toFloat(), Color(0xFFE74C3C), state.useImperial, Modifier.weight(1f))
-        MacroCard(stringResource(R.string.dash_macro_carbs), state.totalCarbs, state.carbsGoalG.toFloat(), Color(0xFFF1C40F), state.useImperial, Modifier.weight(1f))
-        MacroCard(stringResource(R.string.dash_macro_fats), state.totalFats, state.fatsGoalG.toFloat(), Color(0xFF3498DB), state.useImperial, Modifier.weight(1f))
-    }
-}
-
-@Composable
-fun MacroCard(name: String, current: Float, goal: Float, color: Color, useImperial: Boolean, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(name, style = MaterialTheme.typography.labelSmall)
-            Text(MassFormatter.formatGrams(current, useImperial), fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (current / goal).coerceAtMost(1f) },
-                modifier = Modifier.fillMaxWidth(),
-                color = color,
-                trackColor = color.copy(alpha = 0.2f),
-                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun MealHistoryItem(
-    meal: MealEntry,
-    useImperial: Boolean = false,
-    onToggleFavorite: () -> Unit = {}
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClick = onToggleFavorite
-            ),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(meal.name, fontWeight = FontWeight.Bold)
-                    if (meal.isFavorite) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = stringResource(R.string.dash_favorite_cd),
-                            tint = Color(0xFFFFC107),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                val p = MassFormatter.formatGrams(meal.proteins, useImperial)
-                val c = MassFormatter.formatGrams(meal.carbs, useImperial)
-                val f = MassFormatter.formatGrams(meal.fats, useImperial)
-                Text(
-                    "${meal.calories} kcal • P: $p • C: $c • F: $f",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (meal.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = stringResource(R.string.dash_toggle_fav_cd),
-                    tint = if (meal.isFavorite) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
@@ -439,18 +415,18 @@ fun WeeklyReportBanner(onClick: () -> Unit) {
                     stringResource(R.string.weekly_analysis),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
                 Text(
                     stringResource(R.string.weekly_analysis_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
                 )
             }
             Icon(
                 Icons.Default.AutoAwesome,
                 contentDescription = null,
-                tint = Color.White,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(32.dp)
             )
         }

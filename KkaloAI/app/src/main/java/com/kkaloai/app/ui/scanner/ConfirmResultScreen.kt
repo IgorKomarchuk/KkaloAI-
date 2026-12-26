@@ -2,16 +2,21 @@ package com.kkaloai.app.ui.scanner
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import com.kkaloai.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,28 +32,29 @@ fun ConfirmResultScreen(
     response: GeminiFoodResponse,
     onConfirmed: (GeminiFoodResponse) -> Unit,
     onCancel: () -> Unit,
-    viewModel: ConfirmResultViewModel = hiltViewModel()
+    viewModel: ConfirmResultViewModel = hiltViewModel(),
+    targetEpochDay: Long? = null,
+    onSavedIds: (List<Int>) -> Unit = {}
 ) {
-    var scaleFactor by remember { mutableStateOf(1f) }
-
-    val adjustedItems = response.items.map { item ->
-        item.copy(
-            calories = (item.calories * scaleFactor).roundToInt(),
-            proteins = item.proteins * scaleFactor,
-            carbs = item.carbs * scaleFactor,
-            fats = item.fats * scaleFactor
-        )
+    val isSaving by viewModel.isSaving.collectAsState()
+    val saveFailed by viewModel.saveFailed.collectAsState()
+    val edits = remember(response) {
+        mutableStateListOf<Pair<Int, PortionAdjustment>>().apply {
+            addAll(response.items.mapIndexed { index, item -> index to PortionAdjustment(item) })
+        }
     }
-
-    val totalCalories = adjustedItems.sumOf { it.calories }
+    val adjustedItems = edits.mapNotNull { (_, edit) -> if (edit.isValid) edit.result() else null }
+    val total = adjustedItems.sumOf { it.calories.toLong() }
+    val valid = edits.isNotEmpty() && adjustedItems.size == edits.size && total <= Int.MAX_VALUE
+    val totalCalories = total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.confirm_results), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    IconButton(onClick = onCancel, enabled = !isSaving) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.portion_back))
                     }
                 }
             )
@@ -58,6 +64,7 @@ fun ConfirmResultScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(scaffoldPadding)
+            .imePadding()
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -80,35 +87,23 @@ fun ConfirmResultScreen(
             }
         }
         
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         
         Text(
-            text = stringResource(R.string.adjust_portion) + ": ${(scaleFactor * 100).roundToInt()}%",
+            text = stringResource(R.string.portion_review_hint),
             style = MaterialTheme.typography.bodyLarge
         )
-        Slider(
-            value = scaleFactor,
-            onValueChange = { scaleFactor = it },
-            valueRange = 0.5f..2.5f,
-            steps = 20
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(stringResource(R.string.conf_size_small), style = MaterialTheme.typography.labelSmall)
-            Text(stringResource(R.string.conf_size_normal), style = MaterialTheme.typography.labelSmall)
-            Text(stringResource(R.string.conf_size_xl), style = MaterialTheme.typography.labelSmall)
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         LazyColumn(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(adjustedItems) { item ->
-                FoodResultItem(item)
+            if (edits.isEmpty()) item { Text(stringResource(R.string.portion_empty)) }
+            itemsIndexed(edits, key = { _, pair -> pair.first }) { index, (_, edit) ->
+                EditableFoodResultItem(edit, !isSaving,
+                    onChange = { replacement -> edits[index] = edits[index].first to replacement },
+                    onRemove = { edits.removeAt(index) })
             }
         }
 
@@ -120,6 +115,7 @@ fun ConfirmResultScreen(
         ) {
             OutlinedButton(
                 onClick = onCancel,
+                enabled = !isSaving,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(stringResource(R.string.retake))
@@ -127,10 +123,12 @@ fun ConfirmResultScreen(
             Button(
                 onClick = {
                     val finalResponse = response.copy(items = adjustedItems, totalCalories = totalCalories)
-                    viewModel.saveMeal(finalResponse) {
+                    viewModel.saveMeal(finalResponse, targetEpochDay) { ids ->
+                        onSavedIds(ids)
                         onConfirmed(finalResponse)
                     }
                 },
+                enabled = valid && !isSaving,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(stringResource(R.string.confirm_save))
@@ -139,11 +137,14 @@ fun ConfirmResultScreen(
         
         Spacer(modifier = Modifier.height(8.dp))
         
+        if (saveFailed) Text(stringResource(R.string.meal_save_error), color = MaterialTheme.colorScheme.error)
+        if (!valid && edits.isNotEmpty()) Text(stringResource(R.string.portion_invalid), color = MaterialTheme.colorScheme.error)
+
         // Viral Mechanism: visual share card (PNG → TikTok/Reels/Shorts)
         val context = LocalContext.current
         Button(
             onClick = {
-                val mainMeal = response.items.firstOrNull()?.name ?: "Meal"
+                val mainMeal = adjustedItems.firstOrNull()?.name.orEmpty()
                 val totalP = adjustedItems.sumOf { it.proteins.toDouble() }.toInt()
                 val totalC = adjustedItems.sumOf { it.carbs.toDouble() }.toInt()
                 val totalF = adjustedItems.sumOf { it.fats.toDouble() }.toInt()
@@ -157,15 +158,60 @@ fun ConfirmResultScreen(
                 )
                 viewModel.onShared()
             },
+            enabled = valid && !isSaving,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.share_viral))
+            Text(stringResource(R.string.portion_share))
         }
     }
     } // end Scaffold content
+}
+
+@Composable
+private fun EditableFoodResultItem(edit: PortionAdjustment, enabled: Boolean, onChange: (PortionAdjustment) -> Unit, onRemove: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = edit.name, onValueChange = { onChange(edit.copy(name = it)) },
+                    label = { Text(stringResource(R.string.portion_food_name)) },
+                    enabled = enabled, isError = edit.name.isBlank() || edit.name.trim().length > 200,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onRemove, enabled = enabled) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.portion_remove, edit.name))
+                }
+            }
+            OutlinedTextField(
+                value = edit.quantity, onValueChange = { onChange(edit.copy(quantity = it)) },
+                label = { Text(stringResource(if (edit.hasWeight) R.string.portion_grams else R.string.portion_percent)) },
+                supportingText = { Text(stringResource(if (edit.hasWeight) R.string.portion_weight_basis else R.string.portion_unknown_weight)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                enabled = enabled, singleLine = true, isError = !edit.isValid, modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((multiplier, label) in listOf(.5f to "½", 1f to "1", 1.5f to "1½", 2f to "2")) {
+                    val shortcut = edit.withMultiplier(multiplier)
+                    val selected = edit.quantity.replace(',', '.').toFloatOrNull()?.let {
+                        kotlin.math.abs(it - shortcut.quantity.toFloat()) < .001f
+                    } == true
+                    val description = stringResource(R.string.portion_shortcut_description, label)
+                    FilterChip(
+                        selected = selected, enabled = enabled, onClick = { onChange(shortcut) },
+                        label = { Text(label) }, modifier = Modifier.weight(1f).semantics { contentDescription = description }
+                    )
+                }
+            }
+            if (edit.isValid) {
+                val item = edit.result()
+                Text(stringResource(R.string.portion_nutrients, item.calories, item.proteins.roundToInt(), item.carbs.roundToInt(), item.fats.roundToInt()),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
 }
 
 @Composable

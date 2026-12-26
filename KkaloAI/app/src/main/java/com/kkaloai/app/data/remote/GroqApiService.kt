@@ -1,7 +1,6 @@
 package com.kkaloai.app.data.remote
 
 import retrofit2.http.Body
-import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
@@ -48,7 +47,6 @@ interface GroqApiService {
     @Headers("Content-Type: application/json")
     @POST("v1/chat/completions")
     suspend fun createChatCompletion(
-        @Header("Authorization") authHeader: String,
         @Body request: GroqChatRequest
     ): GroqChatResponse
 }

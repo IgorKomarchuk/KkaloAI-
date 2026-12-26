@@ -48,12 +48,13 @@ class StatsViewModel @Inject constructor(
     }
 
     fun loadRange(days: Int) {
+        require(days > 0)
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, rangeDays = days)
             val now = System.currentTimeMillis()
             val start = Calendar.getInstance().apply {
                 timeInMillis = now
-                add(Calendar.DAY_OF_YEAR, -days)
+                add(Calendar.DAY_OF_YEAR, -(days - 1))
                 set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 

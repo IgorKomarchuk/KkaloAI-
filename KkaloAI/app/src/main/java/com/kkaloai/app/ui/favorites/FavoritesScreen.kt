@@ -15,36 +15,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kkaloai.app.R
 import com.kkaloai.app.data.local.MealEntry
 import com.kkaloai.app.util.MassFormatter
+import kotlinx.coroutines.flow.collect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoritesScreen(
     onBack: () -> Unit,
-    viewModel: FavoritesViewModel = hiltViewModel()
+    viewModel: FavoritesViewModel = hiltViewModel(),
+    targetEpochDay: Long? = null,
+    onSavedIds: (List<Int>) -> Unit = {}
 ) {
     val favorites by viewModel.favorites.collectAsState()
     val useImperial by viewModel.useImperial.collectAsState()
-    var snackMessage by remember { mutableStateOf<String?>(null) }
+    val isSaving by viewModel.isSaving.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    val addedToast = stringResource(R.string.fav_added_toast)
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val targetDate = targetEpochDay?.let(java.time.LocalDate::ofEpochDay) ?: java.time.LocalDate.now()
 
-    LaunchedEffect(snackMessage) {
-        snackMessage?.let {
-            snackbar.showSnackbar(it)
-            snackMessage = null
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            snackbar.showSnackbar(context.getString(message))
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.fav_title), fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text(stringResource(R.string.fav_title), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.favorite_target_date,
+                            targetDate.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", locale))),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
@@ -82,9 +95,9 @@ fun FavoritesScreen(
                     FavoriteItem(
                         meal = meal,
                         useImperial = useImperial,
+                        enabled = !isSaving,
                         onRelog = {
-                            viewModel.relogMeal(meal)
-                            snackMessage = addedToast
+                            viewModel.relogMeal(meal, targetEpochDay, onSavedIds)
                         },
                         onRemove = { viewModel.unfavorite(meal.id) }
                     )
@@ -99,7 +112,8 @@ private fun FavoriteItem(
     meal: MealEntry,
     useImperial: Boolean,
     onRelog: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    enabled: Boolean = true
 ) {
     var showConfirmRemove by remember { mutableStateOf(false) }
 
@@ -134,11 +148,11 @@ private fun FavoriteItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = { showConfirmRemove = true }) {
+            IconButton(onClick = { showConfirmRemove = true }, enabled = enabled) {
                 Icon(Icons.Default.Star, contentDescription = stringResource(R.string.fav_remove_cd), tint = Color(0xFFFFC107))
             }
-            FilledIconButton(onClick = onRelog) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.fav_log_again_cd))
+            FilledIconButton(onClick = onRelog, enabled = enabled) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.favorite_add_diary))
             }
         }
     }

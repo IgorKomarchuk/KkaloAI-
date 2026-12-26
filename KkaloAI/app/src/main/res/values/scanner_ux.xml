@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scanner_voice_title">Describe your meal</string>
+    <string name="scanner_clear">Clear</string>
+    <string name="scanner_mode_food">Food</string>
+    <string name="scanner_mode_recipe">Recipe</string>
+    <string name="scanner_mode_menu">Menu</string>
+    <string name="scanner_mode_fridge">Fridge</string>
+    <string name="scanner_recipe_total">%1$d servings · %2$d kcal total</string>
+    <string name="scanner_recipe_serving">Per serving: %1$d kcal · P %2$d g · C %3$d g · F %4$d g</string>
+    <string name="scanner_review_serving">Review this serving</string>
+    <string name="scanner_menu_title">Menu · %1$d dishes</string>
+    <string name="scanner_menu_score">%1$d kcal · food score %2$d/10</string>
+    <string name="scanner_fridge_title">Fridge · %1$d ideas</string>
+    <string name="scanner_fridge_item">%1$d kcal · %2$s</string>
+    <string name="scanner_missing">Missing: %1$s</string>
+    <string name="scanner_barcode_note">Product details are looked up using Open Food Facts. Check the portion before saving.</string>
+    <string name="scanner_barcode_scanning">Scan a product barcode</string>
+</resources>
